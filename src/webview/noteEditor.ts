@@ -237,7 +237,10 @@ export async function createNoteEditor(
             : caret === input?.textContent?.length && e.key === 'ArrowRight'
               ? 'after'
               : undefined;
-      if (exit && closeFormula(editor, true, exit === 'before')) {
+      if (input && !e.metaKey && !e.ctrlKey && autoPair(e.key)) {
+        e.preventDefault();
+        e.stopPropagation();
+      } else if (exit && closeFormula(editor, true, exit === 'before')) {
         e.preventDefault();
         e.stopPropagation();
       } else if (!input && plain && (e.key === 'ArrowRight' || e.key === 'ArrowLeft') && selectFormula(editor.view(), e.key === 'ArrowRight')) {
@@ -348,6 +351,47 @@ function closeFormula(editor: NoteEditor, focus: boolean, before = false): boole
     view.focus();
   }
   return true;
+}
+
+const PAIRS: Record<string, string> = { '(': ')', '[': ']', '{': '}' };
+
+// Code-editor-style brackets in the formula input (a bare ProseMirror view without such a plugin):
+// an opening bracket also inserts its closing one (`\{` → `\{\}`) or wraps the selection, typing a
+// closing bracket in front of the same one steps over it, Backspace inside an empty pair deletes both.
+// Edits go through execCommand so ProseMirror picks them up from the DOM. Returns true if handled.
+function autoPair(key: string): boolean {
+  const sel = window.getSelection();
+  if (!sel?.focusNode) {
+    return false;
+  }
+  const text = sel.focusNode.nodeType === Node.TEXT_NODE ? (sel.focusNode.textContent ?? '') : '';
+  const before = text[sel.focusOffset - 1];
+  const after = text[sel.focusOffset];
+  if (!sel.isCollapsed) {
+    if (!PAIRS[key]) {
+      return false;
+    }
+    document.execCommand('insertText', false, key + sel.toString() + PAIRS[key]);
+    return true;
+  }
+  if (PAIRS[key] && (after === undefined || ' )]}'.includes(after))) {
+    const close = before === '\\' && key === '{' ? '\\}' : PAIRS[key];
+    document.execCommand('insertText', false, key + close);
+    for (let i = 0; i < close.length; i++) {
+      sel.modify('move', 'backward', 'character');
+    }
+    return true;
+  }
+  if (Object.values(PAIRS).includes(key) && after === key) {
+    sel.modify('move', 'forward', 'character');
+    return true;
+  }
+  if (key === 'Backspace' && before && PAIRS[before] === after) {
+    document.execCommand('forwardDelete');
+    document.execCommand('delete');
+    return true;
+  }
+  return false;
 }
 
 // Characters before the caret inside `el`, or undefined if the selection is not a caret in it.
