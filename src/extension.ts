@@ -204,7 +204,10 @@ function tabUri(tab: vscode.Tab | undefined): vscode.Uri | undefined {
 // Custom editor tabs are opened with options instead; everything else goes to the built-in command.
 async function switchTab(offset: number, builtIn: string): Promise<void> {
   const group = vscode.window.tabGroups.activeTabGroup;
-  const tab = group.tabs[group.tabs.findIndex((t) => t.isActive) + offset];
+  // Wraps around like the built-in commands: at the first/last tab the target is the other end, which
+  // must not go to the built-in command either if it is a custom editor.
+  const count = group.tabs.length;
+  const tab = group.tabs[(group.tabs.findIndex((t) => t.isActive) + offset + count) % count];
   if (!(tab?.input instanceof vscode.TabInputCustom)) {
     await vscode.commands.executeCommand(builtIn);
     return;
