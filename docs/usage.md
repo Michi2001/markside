@@ -30,7 +30,7 @@ They work in the live editor and in the notes next to PDFs (there only in the no
 | `Alt+Q` / `Alt+E` / `Alt+R` | Red / green / blue highlight (same color again = remove, other color = recolor) | `<mark style="background: #FF5582A6;">text</mark>` |
 | `Alt+X` | Remove highlights of any color | – |
 | `Alt+C` | Inline code (replaces other formatting) | `` `text` `` |
-| `Alt+M` | Inline math (clicking a formula edits it; `Esc` or a click outside closes it) | `$text$` |
+| `Alt+M` | Inline math (clicking a formula, or `Enter` on one selected with the arrow keys, edits it; `Enter`, `Esc`, an arrow key at its edge or a click outside leaves it) | `$text$` |
 | `Alt+G` | Gray out less important text | `<span style="color: gray;">text</span>` |
 | `Alt+1` … `Alt+4` | Heading level 1–4 (same level again = paragraph) | `# text` … `#### text` |
 | `Alt+^` (key left of 1) | Clear formatting (bold, italic, code, highlights, gray; links stay), headings back to paragraph; without a selection the whole block or list item | – |

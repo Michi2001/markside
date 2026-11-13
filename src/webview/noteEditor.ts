@@ -207,7 +207,7 @@ export async function createNoteEditor(
       onChange(markdown);
     });
   });
-  crepe.editor.use(moveBlocksKeymap).use(listImages).use(highlight).use(dim).use(htmlBlock).use(aiAnnotations).use(brokenLinks).use(codeMode);
+  crepe.editor.use(moveBlocksKeymap).use(listImages).use(highlight).use(dim).use(htmlBlock).use(aiAnnotations).use(brokenLinks).use(codeMode).use(formulaFocus);
   configure?.(crepe);
   await crepe.create();
   const view = editor.view();
@@ -221,12 +221,30 @@ export async function createNoteEditor(
   lastSynced = crepe.getMarkdown();
 
   root.addEventListener('focusin', () => (active = editor));
-  // Crepe's formula tooltip stays open as long as the formula is selected: Escape or a click outside
-  // it closes it, keeping what was typed.
+  // Crepe's formula tooltip stays open as long as the formula is selected: Escape, Enter, an arrow key
+  // at the input's edge or a click outside it closes it, keeping what was typed.
   root.addEventListener(
     'keydown',
     (e) => {
-      if (e.key === 'Escape' && closeFormula(editor, true)) {
+      const input = (e.target as Element).closest?.('.milkdown-latex-inline-edit .ProseMirror');
+      const plain = !e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey;
+      const caret = input && plain ? caretOffset(input) : undefined;
+      const exit =
+        e.key === 'Escape' || (input && plain && e.key === 'Enter')
+          ? 'after'
+          : caret === 0 && e.key === 'ArrowLeft'
+            ? 'before'
+            : caret === input?.textContent?.length && e.key === 'ArrowRight'
+              ? 'after'
+              : undefined;
+      if (exit && closeFormula(editor, true, exit === 'before')) {
+        e.preventDefault();
+        e.stopPropagation();
+      } else if (!input && plain && (e.key === 'ArrowRight' || e.key === 'ArrowLeft') && selectFormula(editor.view(), e.key === 'ArrowRight')) {
+        e.preventDefault();
+        e.stopPropagation();
+      } else if (!input && plain && e.key === 'Enter' && focusFormulaInput(editor.view(), false)) {
+        // Enter on a formula selected with the arrow keys opens it for editing.
         e.preventDefault();
         e.stopPropagation();
       }
@@ -308,25 +326,107 @@ function insertLinks(view: EditorView, links: FileLink[]): void {
   view.focus();
 }
 
-// Moves the cursor behind a selected inline formula, which hides its tooltip, and stores the
-// tooltip's text. Returns false if no formula is selected.
-function closeFormula(editor: NoteEditor, focus: boolean): boolean {
+// Moves the cursor behind (or before) a selected inline formula, which hides its tooltip, and stores
+// the tooltip's text; an emptied formula is deleted. Returns false if no formula is selected.
+function closeFormula(editor: NoteEditor, focus: boolean, before = false): boolean {
   const view = editor.view();
   const { selection } = view.state;
   if (!(selection instanceof NodeSelection) || selection.node.type.name !== 'math_inline') {
     return false;
   }
   const input = editor.root.querySelector('.milkdown-latex-inline-edit[data-show="true"] .ProseMirror');
+  const value = input ? (input.textContent ?? '') : selection.node.attrs.value;
   const tr = view.state.tr;
-  if (input && input.textContent !== selection.node.attrs.value) {
-    tr.setNodeAttribute(selection.from, 'value', input.textContent);
+  if (!value.trim()) {
+    tr.delete(selection.from, selection.to);
+  } else if (value !== selection.node.attrs.value) {
+    tr.setNodeAttribute(selection.from, 'value', value);
   }
-  view.dispatch(tr.setSelection(TextSelection.create(tr.doc, selection.to)));
+  const pos = before || !value.trim() ? selection.from : selection.to;
+  view.dispatch(tr.setSelection(TextSelection.create(tr.doc, pos)));
   if (focus) {
     view.focus();
   }
   return true;
 }
+
+// Characters before the caret inside `el`, or undefined if the selection is not a caret in it.
+function caretOffset(el: Element): number | undefined {
+  const sel = window.getSelection();
+  if (!sel?.isCollapsed || !sel.focusNode || !el.contains(sel.focusNode)) {
+    return undefined;
+  }
+  const range = document.createRange();
+  range.setStart(el, 0);
+  range.setEnd(sel.focusNode, sel.focusOffset);
+  return range.toString().length;
+}
+
+// An arrow key next to an inline formula selects it. Crepe's virtual cursor would otherwise step over
+// a formula to the right as if it were a character.
+function selectFormula(view: EditorView, forward: boolean): boolean {
+  const { selection } = view.state;
+  if (!(selection instanceof TextSelection) || !selection.empty || selection.$head.textOffset > 0) {
+    return false;
+  }
+  const node = forward ? selection.$head.nodeAfter : selection.$head.nodeBefore;
+  if (node?.type.name !== 'math_inline') {
+    return false;
+  }
+  const pos = forward ? selection.head : selection.head - node.nodeSize;
+  view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, pos)));
+  return true;
+}
+
+// Moves the focus into Crepe's input of the selected formula, the caret at its start or end. Returns
+// false if no formula is selected.
+function focusFormulaInput(view: EditorView, atStart: boolean): boolean {
+  const { selection } = view.state;
+  if (!(selection instanceof NodeSelection) || selection.node.type.name !== 'math_inline') {
+    return false;
+  }
+  // The tooltip may render its input only after the current update.
+  requestAnimationFrame(() => {
+    const input = view.dom.parentElement?.querySelector<HTMLElement>('.milkdown-latex-inline-edit[data-show="true"] .ProseMirror');
+    if (!input || !view.state.selection.eq(selection)) {
+      return;
+    }
+    input.focus();
+    const range = document.createRange();
+    range.selectNodeContents(input);
+    range.collapse(atStart);
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(range);
+  });
+  return true;
+}
+
+// A formula selected by a click is edited right away (one selected with the arrow keys only on Enter).
+let clicked = false;
+const formulaFocus = $prose(
+  () =>
+    new Plugin({
+      props: {
+        handleDOMEvents: {
+          mousedown: () => {
+            clicked = true;
+            return false;
+          },
+          keydown: () => {
+            clicked = false;
+            return false;
+          },
+        },
+      },
+      view: () => ({
+        update: (view, prev) => {
+          if (clicked && !prev.selection.eq(view.state.selection)) {
+            focusFormulaInput(view, false);
+          }
+        },
+      }),
+    }),
+);
 
 // The whole text of the list items the selection touches (Alt+Shift formatting, Alt+K without
 // selection). Returns null outside lists.
