@@ -32,7 +32,7 @@ They work in the live editor and in the notes next to PDFs (there only in the no
 | `Alt+C` | Inline code (replaces other formatting) | `` `text` `` |
 | `Alt+M` | Inline math (clicking a formula edits it; `Esc` or a click outside closes it) | `$text$` |
 | `Alt+G` | Gray out less important text | `<span style="color: gray;">text</span>` |
-| `Alt+1` … `Alt+6` | Heading level 1–6 (same level again = paragraph) | `# text` … `###### text` |
+| `Alt+1` … `Alt+4` | Heading level 1–4 (same level again = paragraph) | `# text` … `#### text` |
 | `Alt+^` (key left of 1) | Clear formatting (bold, italic, code, highlights, gray; links stay), headings back to paragraph; without a selection the whole block or list item | – |
 | `Alt+Y` | Collapse/expand the section of the heading the cursor is in; in a sub-item only that item (or its parent if it has no sub-items); in a paragraph directly followed by a list (or a top-level item of that list) that list. Collapsed content shows a pill with the number of hidden blocks/items (click to expand); collapsed list items get a ring around their bullet. Remembered per note | – (view only) |
 | `Alt+K` | Ask Claude Code about the selection | – |

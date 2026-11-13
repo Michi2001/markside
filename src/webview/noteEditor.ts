@@ -395,7 +395,7 @@ export const HIGHLIGHT_KEYS: Record<string, string> = {
 // Alt+X removes highlights (any color).
 export const REMOVE_HIGHLIGHT_KEY = 'KeyX';
 
-// Alt+<key> heading levels. The key left of 1 (^ on German Macs, clears formatting) reports
+// Alt+<key> heading levels; no 5 and 6, on German Macs Alt+5/6 type [ and ]. The key left of 1 (^ on German Macs, clears formatting) reports
 // IntlBackslash or Backquote depending on the keyboard, so both are accepted.
 const CLEAR_KEYS = ['Backquote', 'IntlBackslash'];
 const HEADING_KEYS: Record<string, number> = {
@@ -403,8 +403,6 @@ const HEADING_KEYS: Record<string, number> = {
   Digit2: 2,
   Digit3: 3,
   Digit4: 4,
-  Digit5: 5,
-  Digit6: 6,
 };
 
 // Alt+C with only a cursor: the code mark is not inclusive (typing at the end of a code span leaves

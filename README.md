@@ -90,7 +90,7 @@ The full manual with all features and settings is in [docs/usage.md](docs/usage.
 | `Alt+X` | Remove highlights |
 | `Alt+C` / `Alt+M` | Inline code / inline math |
 | `Alt+G` | Gray out less important text (`<span style="color: gray;">`) |
-| `Alt+1` … `Alt+6` | Heading level 1–6 (same level again: back to paragraph) |
+| `Alt+1` … `Alt+4` | Heading level 1–4 (same level again: back to paragraph) |
 | `Alt+^` | Clear formatting: bold, italic, code, highlights etc. (links stay), headings back to paragraph |
 | `Alt+Y` | Collapse/expand the section or list item at the cursor, or the list below a paragraph |
 | `Alt+↑` / `Alt+↓` | Move list item or block up/down |
