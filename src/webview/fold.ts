@@ -1,5 +1,5 @@
 import type { Node as ProseNode } from '@milkdown/kit/prose/model';
-import { type EditorState, Plugin, PluginKey, TextSelection } from '@milkdown/kit/prose/state';
+import { type EditorState, Plugin, PluginKey, Selection, TextSelection } from '@milkdown/kit/prose/state';
 import { Decoration, DecorationSet, type EditorView } from '@milkdown/kit/prose/view';
 import { $prose } from '@milkdown/kit/utils';
 
@@ -177,6 +177,18 @@ export const foldPlugin = (onChange: (folds: Fold[]) => void) =>
           },
         },
         props: {
+          handleKeyDown(view, event) {
+            if ((event.key !== 'ArrowDown' && event.key !== 'ArrowUp') || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) {
+              return false;
+            }
+            const down = event.key === 'ArrowDown';
+            const target = skipHidden(view, down);
+            if (!target) {
+              return false;
+            }
+            view.dispatch(view.state.tr.setSelection(target).scrollIntoView());
+            return true;
+          },
           decorations(state) {
             const decorations: Decoration[] = [];
             const hide = (from: number, node: ProseNode) =>
@@ -226,6 +238,36 @@ export const foldPlugin = (onChange: (folds: Fold[]) => void) =>
         },
       }),
   );
+
+// The outermost collapsed range containing `pos`, if any.
+function hiddenAt(state: EditorState, pos: number): { from: number; to: number } | undefined {
+  let found: { from: number; to: number } | undefined;
+  for (const fold of foldKey.getState(state)!) {
+    const range = hiddenRange(state.doc, fold);
+    if (range.from <= pos && pos <= range.to && (!found || range.to - range.from > found.to - found.from)) {
+      found = range;
+    }
+  }
+  return found;
+}
+
+// Arrow up/down at the edge of a textblock would land in collapsed content (an image is a selectable
+// block even when hidden, and a cursor inside a collapsed range unfolds it): the selection past it instead.
+function skipHidden(view: EditorView, down: boolean): Selection | undefined {
+  const { state } = view;
+  const { $head, empty } = state.selection;
+  if (!empty || !$head.parent.isTextblock || !view.endOfTextblock(down ? 'down' : 'up')) {
+    return undefined;
+  }
+  let next = Selection.findFrom(state.doc.resolve(down ? $head.after() : $head.before()), down ? 1 : -1);
+  let skipped = false;
+  for (let range = next && hiddenAt(state, next.head); next && range; range = next && hiddenAt(state, next.head)) {
+    skipped = true;
+    next = down ? Selection.findFrom(state.doc.resolve(range.to), 1) : Selection.findFrom(state.doc.resolve(range.from), -1, true);
+  }
+  // Nothing visible beyond it: stay put rather than unfold.
+  return skipped ? (next ?? state.selection) : undefined;
+}
 
 // Top-level heading whose section contains the cursor (the heading itself or the nearest one above).
 function currentHeading(state: EditorState): number | null {
