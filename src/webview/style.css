@@ -781,3 +781,98 @@ body[data-theme='dark'] {
   text-decoration-color: var(--vscode-errorForeground, #e51400);
   opacity: 0.7;
 }
+
+/* Inline formula input: as wide as the formula (Crepe: fixed 174–294px, so lines broke anywhere),
+   wrapping only long formulas, at spaces where possible. */
+.milkdown .milkdown-latex-inline-edit {
+  width: max-content;
+  max-width: min(42em, calc(100vw - 32px));
+}
+
+.milkdown .milkdown-latex-inline-edit .container > div {
+  min-width: 0;
+}
+
+.milkdown .milkdown-latex-inline-edit .ProseMirror {
+  min-width: 8em;
+  max-width: none;
+  overflow-wrap: break-word;
+}
+
+.mdlive-tex-error:empty {
+  display: none;
+}
+
+.mdlive-tex-error {
+  margin: 2px 0 4px;
+  max-width: 100%;
+  font-size: 0.85em;
+  color: var(--vscode-errorForeground, #f85149);
+}
+
+/* Syntax colors in the formula input (texHighlight.ts): by meaning, syntax muted, the group at the
+   caret tinted in the accent (structure) color. */
+body {
+  --mdlive-tex-structure: #7c3aed;
+  --mdlive-tex-symbol: #0b6bcb;
+  --mdlive-tex-number: #098658;
+  --mdlive-tex-operator: #b45309;
+  --mdlive-tex-text: #a31515;
+  --mdlive-tex-group: rgba(124, 58, 237, 0.1);
+}
+
+body.vscode-dark,
+body.vscode-high-contrast:not(.vscode-high-contrast-light),
+body[data-theme='dark'] {
+  --mdlive-tex-structure: #b794f6;
+  --mdlive-tex-symbol: #6cb6ff;
+  --mdlive-tex-number: #b5cea8;
+  --mdlive-tex-operator: #d7ba7d;
+  --mdlive-tex-text: #ce9178;
+  --mdlive-tex-group: rgba(183, 148, 246, 0.16);
+}
+
+body[data-theme='light'] {
+  --mdlive-tex-structure: #7c3aed;
+  --mdlive-tex-symbol: #0b6bcb;
+  --mdlive-tex-number: #098658;
+  --mdlive-tex-operator: #b45309;
+  --mdlive-tex-text: #a31515;
+  --mdlive-tex-group: rgba(124, 58, 237, 0.1);
+}
+
+::highlight(mdlive-tex-structure) {
+  color: var(--mdlive-tex-structure);
+}
+
+::highlight(mdlive-tex-symbol) {
+  color: var(--mdlive-tex-symbol);
+}
+
+::highlight(mdlive-tex-number) {
+  color: var(--mdlive-tex-number);
+}
+
+::highlight(mdlive-tex-operator) {
+  color: var(--mdlive-tex-operator);
+}
+
+::highlight(mdlive-tex-text) {
+  color: var(--mdlive-tex-text);
+}
+
+::highlight(mdlive-tex-syntax) {
+  color: var(--vscode-descriptionForeground, #888);
+}
+
+::highlight(mdlive-tex-group) {
+  background-color: var(--mdlive-tex-group);
+}
+
+::highlight(mdlive-tex-group-bracket) {
+  color: var(--mdlive-tex-structure);
+}
+
+::highlight(mdlive-tex-error) {
+  text-decoration: underline wavy var(--vscode-errorForeground, #f85149);
+}

@@ -22,6 +22,7 @@ import { indentListItems, moveBlocksKeymap } from './moveBlocks';
 import { insertListImage, listImages, listItemHandler, remarkListImages } from './listImages';
 import { evaluateLatex, formatResult } from './calc';
 import { renderMermaid } from './mermaid';
+import { installTexHighlight, refreshTexHighlight, setTexError } from './texHighlight';
 import { breakHandler, cellBreak, cellEnter, inCell, remarkTableBreaks, tableBullets } from './tableLines';
 import './style.css';
 
@@ -403,6 +404,8 @@ function closeFormula(editor: NoteEditor, focus: boolean, before = false): boole
 }
 
 const PAIRS: Record<string, string> = { '(': ')', '[': ']', '{': '}' };
+// Commands taking two arguments: `{` after them inserts both groups.
+const TWO_ARGS = /\\(?:[dtc]?frac|[dt]?binom|overset|underset|stackrel)$/;
 
 // Code-editor-style brackets in the formula input (a bare ProseMirror view without such a plugin):
 // an opening bracket also inserts its closing one (`\{` → `\{\}`) or wraps the selection, typing a
@@ -424,7 +427,8 @@ function autoPair(key: string): boolean {
     return true;
   }
   if (PAIRS[key] && (after === undefined || ' )]}'.includes(after))) {
-    const close = before === '\\' && key === '{' ? '\\}' : PAIRS[key];
+    const twoArgs = key === '{' && TWO_ARGS.test(text.slice(0, sel.focusOffset));
+    const close = before === '\\' && key === '{' ? '\\}' : twoArgs ? '}{}' : PAIRS[key];
     document.execCommand('insertText', false, key + close);
     for (let i = 0; i < close.length; i++) {
       sel.modify('move', 'backward', 'character');
@@ -432,7 +436,11 @@ function autoPair(key: string): boolean {
     return true;
   }
   if (Object.values(PAIRS).includes(key) && after === key) {
-    sel.modify('move', 'forward', 'character');
+    // `}` at the end of `\frac`'s numerator steps on into the denominator.
+    const steps = key === '}' && text[sel.focusOffset + 1] === '{' ? 2 : 1;
+    for (let i = 0; i < steps; i++) {
+      sel.modify('move', 'forward', 'character');
+    }
     return true;
   }
   if (key === 'Backspace' && before && PAIRS[before] === after) {
@@ -481,32 +489,62 @@ function calcOnClose(view: EditorView): boolean {
 // only on closing, and storing it earlier would rebuild the input and lose the caret. ProseMirror
 // ignores DOM changes inside leaf nodes, so the formula's own DOM can be rewritten; an incomplete
 // formula keeps the last one that parsed. Closing the formula renders it from the stored value again.
+// KaTeX's error shows below the input after a pause in typing, so half-typed commands don't flash.
+const TEX_ERROR_DELAY_MS = 700;
+
 function livePreview(editor: NoteEditor): void {
   const tooltip = editor.root.querySelector('.milkdown-latex-inline-edit');
   if (!tooltip) {
     console.warn('Markside: formula tooltip not found, no live preview');
     return;
   }
-  new MutationObserver(() => {
+  installTexHighlight();
+  const message = document.createElement('div');
+  message.className = 'mdlive-tex-error';
+  tooltip.append(message);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const showError = (e: katex.ParseError | undefined) => {
+    // Any change hides the error until the next pause.
+    clearTimeout(timer);
+    if (message.textContent) {
+      message.textContent = '';
+    }
+    setTexError(undefined);
+    if (!e) {
+      return;
+    }
+    timer = setTimeout(() => {
+      message.textContent = e.rawMessage;
+      setTexError(typeof e.position === 'number' ? { from: e.position, to: e.position + (e.length ?? 0) } : undefined);
+    }, TEX_ERROR_DELAY_MS);
+  };
+  new MutationObserver((mutations) => {
+    if (mutations.every((m) => message.contains(m.target))) {
+      return;
+    }
+    // ProseMirror may replace the input's text nodes, which empties the highlights' ranges.
+    refreshTexHighlight();
     const input = tooltip.querySelector('.ProseMirror');
     const view = editor.view();
     const { selection } = view.state;
     if (!input || !(selection instanceof NodeSelection) || selection.node.type.name !== 'math_inline') {
+      showError(undefined);
       return;
     }
     const dom = view.nodeDOM(selection.from);
     if (!(dom instanceof HTMLElement)) {
       return;
     }
-    const text = input.textContent ?? '';
     try {
-      dom.innerHTML = katex.renderToString(text, { throwOnError: true });
+      dom.innerHTML = katex.renderToString(input.textContent ?? '', { throwOnError: true });
+      showError(undefined);
     } catch (e) {
       if (!(e instanceof katex.ParseError)) {
         throw e;
       }
+      showError(e);
     }
-  }).observe(tooltip, { subtree: true, childList: true, characterData: true });
+  }).observe(tooltip, { subtree: true, childList: true, characterData: true, attributeFilter: ['data-show'] });
 }
 
 // `$` in the text opens an empty inline formula and its input right away, so brackets and `=` work
