@@ -47,6 +47,7 @@ type WebviewMessage =
   | { type: 'selection'; text: string }
   | { type: 'askClaude'; page: number; quote?: string; rects?: Rect[]; color?: string; key?: string; note?: boolean; explanation?: boolean; images?: ClaudeImage[]; propose?: boolean }
   | { type: 'view'; page: number; pages: number }
+  | { type: 'autoFontSize'; size: number }
   | { type: 'openLink'; url: string }
   | { type: 'openFile'; path: string }
   | { type: 'pageTexts'; texts: string[] }
@@ -114,6 +115,11 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
     } else if (item) {
       view.reveal(item.after);
     }
+  }
+
+  // The font size 'auto' resolved to in the focused view of this PDF.
+  autoFontSize(pdf: vscode.Uri): number | undefined {
+    return this.active?.pdf.toString() === pdf.toString() ? this.active.autoFontSize : undefined;
   }
 
   fitWidth(): void {
@@ -506,6 +512,9 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
         case 'view':
           view.page = msg.page;
           view.pages = msg.pages;
+          break;
+        case 'autoFontSize':
+          view.autoFontSize = msg.size;
           break;
         case 'openLink':
           // The URL comes from the PDF, so nothing but web and mail links.

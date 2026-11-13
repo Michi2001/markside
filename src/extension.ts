@@ -61,7 +61,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('mdLive.fitPdfWidth', () => pdfProvider.fitWidth()),
     vscode.commands.registerCommand('mdLive.explainSlides', () => pdfProvider.explainSlides()),
     vscode.commands.registerCommand('mdLive.explainSlides.running', () => pdfProvider.explainSlides()),
-    vscode.commands.registerCommand('mdLive.chooseFontSize', () => chooseFontSize(fontSizes)),
+    vscode.commands.registerCommand('mdLive.chooseFontSize', () => chooseFontSize(fontSizes, pdfProvider)),
     // Before the rename, so the reopened editor already finds the note's size.
     vscode.workspace.onWillRenameFiles((e) => e.waitUntil(Promise.all(e.files.map((f) => fontSizes.rename(f.oldUri, f.newUri))))),
     vscode.commands.registerCommand('mdLive.chooseDrawingDevice', chooseDrawingDevice),
@@ -160,7 +160,7 @@ async function chooseTheme(): Promise<void> {
 }
 
 // Sets the font size of the active note or PDF only; "Default" makes it follow mdLive.fontSize again.
-async function chooseFontSize(fontSizes: FontSizes): Promise<void> {
+async function chooseFontSize(fontSizes: FontSizes, pdfProvider: PdfEditorProvider): Promise<void> {
   const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
   if (!(input instanceof vscode.TabInputCustom && [LiveEditorProvider.viewType, PdfEditorProvider.viewType].includes(input.viewType))) {
     vscode.window.showWarningMessage('No Markside note or PDF is active.');
@@ -168,10 +168,12 @@ async function chooseFontSize(fontSizes: FontSizes): Promise<void> {
   }
   const own = fontSizes.own(input.uri);
   const fallback = vscode.workspace.getConfiguration('mdLive').get<number>('fontSize', 16);
+  const auto = pdfProvider.autoFontSize(input.uri);
+  const autoLabel = auto === undefined ? 'Auto' : `Auto, ${auto} px`;
   // PDFs default to 'auto' (like the PDF's body text), notes to the setting.
   const items = [
     isPdf(input.uri)
-      ? { label: 'Auto (default)', description: own === undefined || own === 'auto' ? 'current' : "like the PDF's body text", value: undefined as FontSize | undefined }
+      ? { label: auto === undefined ? 'Auto (default)' : `Auto (default): ${auto} px`, description: own === undefined || own === 'auto' ? 'current' : "like the PDF's body text", value: undefined as FontSize | undefined }
       : { label: `Default (${fallback} px)`, description: own === undefined ? 'current' : 'setting mdLive.fontSize', value: undefined as FontSize | undefined },
     ...[8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 22, 24].map((size) => ({
       label: `${size} px`,
@@ -182,7 +184,7 @@ async function chooseFontSize(fontSizes: FontSizes): Promise<void> {
   const name = decodeURIComponent(input.uri.path.split('/').pop()!);
   const current = fontSizes.get(input.uri);
   const picked = await vscode.window.showQuickPick(items, {
-    placeHolder: `Font size of ${name} (current: ${current === 'auto' ? 'Auto' : `${current} px`})`,
+    placeHolder: `Font size of ${name} (current: ${current === 'auto' ? autoLabel : `${current} px`})`,
   });
   if (picked) {
     await fontSizes.set(input.uri, picked.value);

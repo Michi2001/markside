@@ -116,6 +116,11 @@ export function noteFontSize(): number {
 export function applyFontSize(): void {
   const size = noteFontSize();
   document.body.style.setProperty('--mdlive-font-size', `${size}px`);
+  // The PDF view tells the extension what 'auto' resolved to (shown in the font size quick pick).
+  const auto = host.autoFontSize?.();
+  if (auto !== undefined) {
+    post({ type: 'autoFontSize', size: auto });
+  }
   // Unitless, for sizes calc() can't derive from a length (Crepe's toolbar).
   document.body.style.setProperty('--mdlive-font-scale', `${size / 16}`);
 }

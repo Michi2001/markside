@@ -18,6 +18,8 @@ export type PdfView = {
   // Page taking up most of the window, and the page count (from the webview).
   page: number;
   pages: number;
+  // What font size 'auto' resolved to in the webview (px), once known.
+  autoFontSize?: number;
   pageTexts: () => Promise<string[]>;
   dividers: () => Divider[];
   // Asks for date/title of the divider after a page (new or existing) and scrolls to one.
