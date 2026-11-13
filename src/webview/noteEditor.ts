@@ -8,11 +8,12 @@ import { type EditorState, NodeSelection, Plugin, TextSelection } from '@milkdow
 import { Decoration, DecorationSet, type EditorView } from '@milkdown/kit/prose/view';
 import { $prose, callCommand, insert, replaceAll } from '@milkdown/kit/utils';
 import { AI_MARK } from '../sidecar';
+import { brokenLinks } from './brokenLinks';
 import { type Drawing, drawingFile, drawingPng, imageDrawing, isDrawing, isDrawingOpen, loadDrawing, openDrawingEditor } from './drawing';
 import { setHeading, shiftHeading } from './headings';
 import { dim } from './dim';
 import { highlight } from './highlight';
-import { drawRemotely, host, post, readClipboard, resolveUrl, saveFile, uploadImage } from './host';
+import { drawRemotely, type FileLink, host, post, readClipboard, resolveLinks, resolveUrl, saveFile, uploadImage } from './host';
 import { htmlBlock, remarkHtmlBlocks } from './htmlBlock';
 import { createImageBlockView, extendImageBlockSchema, remarkHtmlImages } from './imageView';
 import { indentListItems, moveBlocksKeymap } from './moveBlocks';
@@ -22,6 +23,10 @@ import './style.css';
 
 // A Crepe editor for one piece of Markdown: the whole note in the Markdown editor, one annotation in
 // the PDF view. Formatting shortcuts act on the editor that was focused last.
+
+// Pasted text that may be a file path: one line ending in a file extension (plus a `#L12` fragment),
+// a file URI or no URI at all. The extension checks whether the file exists.
+const FILE_PATH = /^(?!(?!file:)[a-z][a-z0-9+.-]+:)[^\n<>"|*?]*[^\s/.]\.[a-z0-9]{1,10}(#[\w=,.;&-]*)?$/i;
 
 export type NoteEditor = {
   crepe: Crepe;
@@ -202,7 +207,7 @@ export async function createNoteEditor(
       onChange(markdown);
     });
   });
-  crepe.editor.use(moveBlocksKeymap).use(listImages).use(highlight).use(dim).use(htmlBlock).use(aiAnnotations);
+  crepe.editor.use(moveBlocksKeymap).use(listImages).use(highlight).use(dim).use(htmlBlock).use(aiAnnotations).use(brokenLinks);
   configure?.(crepe);
   await crepe.create();
   const view = editor.view();
@@ -242,12 +247,20 @@ export async function createNoteEditor(
     'paste',
     (e) => {
       const files = imageFiles(e.clipboardData);
-      if (files.length === 0) {
+      if (files.length > 0) {
+        e.preventDefault();
+        e.stopPropagation();
+        insertImages(editor, files);
         return;
       }
-      e.preventDefault();
-      e.stopPropagation();
-      insertImages(editor, files);
+      // A copied file path ("Copy Relative Path") becomes a link; text that turns out not to be a
+      // file is pasted as plain text.
+      const text = e.clipboardData?.getData('text/plain') ?? '';
+      if (FILE_PATH.test(text.trim()) && !(e.target as Element).closest?.('.cm-editor')) {
+        e.preventDefault();
+        e.stopPropagation();
+        resolveLinks([text.trim()]).then(([link]) => (link ? insertLinks(editor.view(), [link]) : editor.view().pasteText(text)));
+      }
     },
     true,
   );
@@ -255,7 +268,9 @@ export async function createNoteEditor(
     'drop',
     (e) => {
       const files = imageFiles(e.dataTransfer);
-      if (files.length === 0) {
+      // Files dragged from VS Code's Explorer (with Shift) arrive as a URI list.
+      const uris = (e.dataTransfer?.getData('text/uri-list') ?? '').split(/\r?\n/).filter((line) => line && !line.startsWith('#'));
+      if (files.length === 0 && uris.length === 0) {
         return;
       }
       e.preventDefault();
@@ -265,11 +280,32 @@ export async function createNoteEditor(
       if (pos) {
         view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(pos.pos))));
       }
-      insertImages(editor, files);
+      if (files.length > 0) {
+        insertImages(editor, files);
+      } else {
+        resolveLinks(uris).then((links) => insertLinks(view, links.filter((link) => link !== null)));
+      }
     },
     true,
   );
   return editor;
+}
+
+// Inserts links titled after their files, separated by spaces; a selection becomes the (single) link's text.
+function insertLinks(view: EditorView, links: FileLink[]): void {
+  const { schema, selection } = view.state;
+  const tr = view.state.tr;
+  if (links.length === 1 && !selection.empty) {
+    tr.addMark(selection.from, selection.to, schema.marks.link.create({ href: links[0].href }));
+  } else if (links.length > 0) {
+    const nodes = links.flatMap((link, i) => [
+      ...(i > 0 ? [schema.text(' ')] : []),
+      schema.text(link.title, [schema.marks.link.create({ href: link.href })]),
+    ]);
+    tr.replaceWith(selection.from, selection.to, nodes).removeStoredMark(schema.marks.link);
+  }
+  view.dispatch(tr.scrollIntoView());
+  view.focus();
 }
 
 // Moves the cursor behind a selected inline formula, which hides its tooltip, and stores the
@@ -431,6 +467,30 @@ export function installShortcuts(ignore: (e: KeyboardEvent) => boolean): void {
         e.preventDefault();
         e.stopPropagation();
         post({ type: 'openFile', path: href });
+      }
+    },
+    true,
+  );
+  // A relative link's tooltip shows its target's path from the workspace folder (links only store the
+  // path relative to the note).
+  window.addEventListener('mouseover', (e) => {
+    const link = (e.target as Element).closest?.<HTMLAnchorElement>('.milkdown a[href]');
+    const href = link?.getAttribute('href');
+    if (link && href && !EXTERNAL_OR_ANCHOR.test(href)) {
+      const url = resolveUrl(href.split('#')[0]);
+      const inWorkspace = host.workspaceUri && url.startsWith(host.workspaceUri);
+      link.title = decodeURI(inWorkspace ? url.slice(host.workspaceUri.length) : href);
+    }
+  });
+  // Milkdown's link input stops every keydown, so VS Code's webview never sees Cmd+V there: paste
+  // ourselves, a workspace path made relative to the note.
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      const input = (e.target as Element).closest?.('.milkdown input');
+      if (input && e.code === 'KeyV' && e.metaKey && !e.altKey && !e.ctrlKey) {
+        e.preventDefault();
+        readClipboard(true).then((text) => document.execCommand('insertText', false, text.replace(/\s*\n\s*/g, ' ')));
       }
     },
     true,

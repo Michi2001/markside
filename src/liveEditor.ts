@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { navigationKeys } from './keybindings';
-import { adoptAssets, claudeImageLines, cleanupAssets, loadFolds, openLinkedFile, proposalsUri, saveFolds, saveImage, writeClaudeContext } from './assets';
+import { adoptAssets, claudeImageLines, cleanupAssets, fileLink, filesChanged, loadFolds, missingLinks, noteRelativeLink, noteTitle, openLinkedFile, proposalsUri, saveFolds, saveImage, workspaceUri, writeClaudeContext } from './assets';
 import { preserveSource } from './preserve';
 import { type Suggestion, findQuote, lineAt, parseSuggestions, removeSuggestion, suggestionSource } from './suggestions';
 import { DrawingServer, type DrawingFile, type DrawingTarget, getDrawingDevice } from './drawingServer';
@@ -14,11 +14,6 @@ export function getTheme(): string {
   return vscode.workspace.getConfiguration('mdLive').get<string>('theme', 'auto');
 }
 
-// Obsidian-style inline title: the file name with underscores shown as spaces.
-function noteTitle(note: vscode.Uri): string {
-  return note.path.split('/').pop()!.replace(/\.[^.]+$/, '').replace(/_/g, ' ');
-}
-
 // Title → file name: spaces become underscores, characters not allowed in file names become dashes.
 function titleToFileName(title: string): string {
   return title.trim().replace(/\s+/g, '_').replace(/[\/\\:*?"<>|]/g, '-').replace(/^\.+/, '');
@@ -28,7 +23,9 @@ type WebviewMessage =
   | { type: 'ready' }
   | { type: 'edit'; text: string }
   | { type: 'saveImage'; id: number; name: string; mime: string; data: string }
-  | { type: 'readClipboard'; id: number }
+  | { type: 'readClipboard'; id: number; link?: boolean }
+  | { type: 'resolveLinks'; id: number; paths: string[] }
+  | { type: 'checkLinks'; id: number; hrefs: string[] }
   | { type: 'openFile'; path: string }
   | { type: 'selection'; text: string; images?: ClaudeImage[]; propose?: boolean; suggestion?: string }
   | { type: 'acceptSuggestion'; id: string }
@@ -140,8 +137,10 @@ export class LiveEditorProvider implements vscode.CustomTextEditorProvider {
         this.activePanel = panel;
       }
     });
+    const filesSub = filesChanged.event(() => panel.webview.postMessage({ type: 'filesChanged' }));
     panel.onDidDispose(() => {
       changeSub.dispose();
+      filesSub.dispose();
       configSub.dispose();
       fontSizeSub.dispose();
       suggestionWatcher.dispose();
@@ -164,6 +163,7 @@ export class LiveEditorProvider implements vscode.CustomTextEditorProvider {
             type: 'init',
             text: document.getText(),
             baseUri: panel.webview.asWebviewUri(docDir).toString() + '/',
+            workspaceUri: workspaceUri(panel.webview, docDir),
             theme: getTheme(),
             fontSize: this.fontSizes.get(document.uri),
             title: noteTitle(document.uri),
@@ -198,8 +198,20 @@ export class LiveEditorProvider implements vscode.CustomTextEditorProvider {
         case 'openFile':
           openLinkedFile(document.uri, msg.path, panel.viewColumn);
           break;
-        case 'readClipboard':
-          panel.webview.postMessage({ type: 'clipboardText', id: msg.id, text: await vscode.env.clipboard.readText() });
+        case 'readClipboard': {
+          const text = await vscode.env.clipboard.readText();
+          panel.webview.postMessage({ type: 'clipboardText', id: msg.id, text: msg.link ? await noteRelativeLink(document.uri, text.trim()) : text });
+          break;
+        }
+        case 'checkLinks':
+          panel.webview.postMessage({ type: 'missingLinks', id: msg.id, missing: await missingLinks(docDir, msg.hrefs) });
+          break;
+        case 'resolveLinks':
+          panel.webview.postMessage({
+            type: 'linksResolved',
+            id: msg.id,
+            links: await Promise.all(msg.paths.map(async (p) => (await fileLink(document.uri, p)) ?? null)),
+          });
           break;
         case 'saveImage': {
           const relPath = await saveImage(document.uri, msg.name, msg.mime, msg.data);

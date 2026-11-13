@@ -9,6 +9,8 @@ const vscode = acquireVsCodeApi();
 export const host = {
   // Folder of the note as a webview URI; relative image paths are resolved against it.
   baseUri: '',
+  // Workspace folder as a webview URI (empty outside one); link tooltips show paths from there.
+  workspaceUri: '',
   // Setting mdLive.drawingDevice: draw in this webview ('mac') or on the drawing page served by the
   // extension, opened on the iPad ('ipad', 'ipadUsb') or in a browser window on the Mac ('sidecar').
   drawingDevice: 'mac',
@@ -25,6 +27,14 @@ let counter = 0;
 const pendingUploads = new Map<number, (path: string) => void>();
 const pendingDrawings = new Map<number, (path: string | null) => void>();
 const pendingClipboard = new Map<number, (text: string) => void>();
+const pendingLinks = new Map<number, (links: (FileLink | null)[]) => void>();
+const pendingChecks = new Map<number, (missing: string[]) => void>();
+const fileListeners = new Set<() => void>();
+
+export interface FileLink {
+  href: string;
+  title: string;
+}
 
 export function post(msg: unknown): void {
   vscode.postMessage(msg);
@@ -65,10 +75,32 @@ export function drawRemotely(drawing: Drawing, src?: string): Promise<string | n
 }
 
 // The clipboard's plain text, read by the extension (webviews can't read the clipboard on demand).
-export function readClipboard(): Promise<string> {
+// With `link`, a path into the workspace comes back relative to the note.
+export function readClipboard(link = false): Promise<string> {
   const id = ++counter;
-  vscode.postMessage({ type: 'readClipboard', id });
+  vscode.postMessage({ type: 'readClipboard', id, link });
   return new Promise((resolve) => pendingClipboard.set(id, resolve));
+}
+
+// Pasted or dropped paths (workspace-relative, absolute, file URIs) as links relative to the note;
+// null for what isn't a file.
+export function resolveLinks(paths: string[]): Promise<(FileLink | null)[]> {
+  const id = ++counter;
+  vscode.postMessage({ type: 'resolveLinks', id, paths });
+  return new Promise((resolve) => pendingLinks.set(id, resolve));
+}
+
+// The relative link paths among `hrefs` (no fragment) whose files don't exist.
+export function checkLinks(hrefs: string[]): Promise<string[]> {
+  const id = ++counter;
+  vscode.postMessage({ type: 'checkLinks', id, hrefs });
+  return new Promise((resolve) => pendingChecks.set(id, resolve));
+}
+
+// Calls `listener` whenever files were created, renamed or deleted in VS Code; returns the unsubscribe.
+export function onFilesChanged(listener: () => void): () => void {
+  fileListeners.add(listener);
+  return () => fileListeners.delete(listener);
 }
 
 function setFontSize(value: number | 'auto'): void {
@@ -90,12 +122,14 @@ export function applyFontSize(): void {
 
 export function applyInit(msg: {
   baseUri: string;
+  workspaceUri: string;
   theme: string;
   fontSize: number | 'auto';
   drawingDevice: string;
   navigationKeys: { back: string[]; forward: string[] };
 }): void {
   host.baseUri = msg.baseUri;
+  host.workspaceUri = msg.workspaceUri;
   host.navigationKeys = msg.navigationKeys;
   host.drawingDevice = msg.drawingDevice;
   document.body.dataset.theme = msg.theme;
@@ -121,6 +155,17 @@ export function handleHostMessage(msg: any): boolean {
     case 'clipboardText':
       pendingClipboard.get(msg.id)?.(msg.text);
       pendingClipboard.delete(msg.id);
+      return true;
+    case 'linksResolved':
+      pendingLinks.get(msg.id)?.(msg.links);
+      pendingLinks.delete(msg.id);
+      return true;
+    case 'missingLinks':
+      pendingChecks.get(msg.id)?.(msg.missing);
+      pendingChecks.delete(msg.id);
+      return true;
+    case 'filesChanged':
+      fileListeners.forEach((listener) => listener());
       return true;
     case 'imageSaved':
       pendingUploads.get(msg.id)?.(msg.path);

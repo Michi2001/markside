@@ -18,6 +18,7 @@ https://github.com/user-attachments/assets/1b1b6b3e-4b06-4faf-919f-758eef49fd7b
 - Resize images by dragging their corners; images can also sit inside list items.
 - Block-level HTML is rendered (sanitized; double-click edits the source), `<details>` sections collapse.
 - Relative links to other files open in the neighboring editor group, `#L12-L20` selects those lines.
+- Link a file by pasting its path ("Copy Relative Path") or by dragging it from the Explorer with `Shift`: the link is stored relative to the note and titled after the file; hovering shows its path in the workspace. Moving or renaming a linked file in VS Code updates the links to it; links to files that no longer exist are struck through.
 - Colored highlights (`==text==`, compatible with Obsidian Highlightr), collapsible sections, moving list items with `Alt+↑/↓`, keyboard shortcuts for all formatting.
 
 ### PDF margin notes

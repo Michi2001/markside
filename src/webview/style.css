@@ -604,3 +604,10 @@ body[data-theme='dark'] {
   font-size: 0.85em;
   white-space: pre-wrap;
 }
+
+/* Relative link whose file no longer exists (brokenLinks.ts). */
+.milkdown .ProseMirror .mdlive-broken-link {
+  text-decoration: line-through;
+  text-decoration-color: var(--vscode-errorForeground, #e51400);
+  opacity: 0.7;
+}

@@ -1,7 +1,7 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { navigationKeys } from './keybindings';
-import { claudeImageLines, cleanupAssets, explanationsUri, loadFolds, notesUri, openLinkedFile, proposalsUri, saveFolds, saveImage, suggestionsUri, writeClaudeContext } from './assets';
+import { claudeImageLines, cleanupAssets, explanationsUri, fileLink, filesChanged, loadFolds, missingLinks, noteRelativeLink, notesUri, openLinkedFile, proposalsUri, saveFolds, saveImage, suggestionsUri, workspaceUri, writeClaudeContext } from './assets';
 import { DrawingServer, getDrawingDevice } from './drawingServer';
 import { type PdfView, explainSlides, getClaudeLanguage, isExplaining } from './explain';
 import type { FontSizes } from './fontSizes';
@@ -41,7 +41,9 @@ type WebviewMessage =
   | { type: 'undo'; redo: boolean }
   | { type: 'folds'; folds: Record<string, Fold[]> }
   | { type: 'saveImage'; id: number; name: string; mime: string; data: string }
-  | { type: 'readClipboard'; id: number }
+  | { type: 'readClipboard'; id: number; link?: boolean }
+  | { type: 'resolveLinks'; id: number; paths: string[] }
+  | { type: 'checkLinks'; id: number; hrefs: string[] }
   | { type: 'selection'; text: string }
   | { type: 'askClaude'; page: number; quote?: string; rects?: Rect[]; color?: string; key?: string; note?: boolean; explanation?: boolean; images?: ClaudeImage[]; propose?: boolean }
   | { type: 'view'; page: number; pages: number }
@@ -366,8 +368,10 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
       }
     });
 
+    const filesSub = filesChanged.event(() => panel.webview.postMessage({ type: 'filesChanged' }));
     panel.onDidDispose(() => {
       changeSub.dispose();
+      filesSub.dispose();
       watcher.dispose();
       proposalWatcher.dispose();
       suggestionWatcher.dispose();
@@ -396,6 +400,7 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
             pdfUrl: panel.webview.asWebviewUri(pdf).toString(),
             distUri: panel.webview.asWebviewUri(distUri).toString() + '/',
             baseUri: panel.webview.asWebviewUri(docDir).toString() + '/',
+            workspaceUri: workspaceUri(panel.webview, docDir),
             theme: getTheme(),
             fontSize: this.fontSizes.get(pdf),
             notesWidth: getNotesWidth(),
@@ -629,8 +634,20 @@ export class PdfEditorProvider implements vscode.CustomReadonlyEditorProvider {
         case 'openFile':
           openLinkedFile(notes, msg.path, panel.viewColumn);
           break;
-        case 'readClipboard':
-          panel.webview.postMessage({ type: 'clipboardText', id: msg.id, text: await vscode.env.clipboard.readText() });
+        case 'readClipboard': {
+          const text = await vscode.env.clipboard.readText();
+          panel.webview.postMessage({ type: 'clipboardText', id: msg.id, text: msg.link ? await noteRelativeLink(notes, text.trim()) : text });
+          break;
+        }
+        case 'checkLinks':
+          panel.webview.postMessage({ type: 'missingLinks', id: msg.id, missing: await missingLinks(docDir, msg.hrefs) });
+          break;
+        case 'resolveLinks':
+          panel.webview.postMessage({
+            type: 'linksResolved',
+            id: msg.id,
+            links: await Promise.all(msg.paths.map(async (p) => (await fileLink(notes, p)) ?? null)),
+          });
           break;
         case 'saveImage': {
           const relPath = await saveImage(notes, msg.name, msg.mime, msg.data);

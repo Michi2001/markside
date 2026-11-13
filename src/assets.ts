@@ -90,6 +90,54 @@ export function openLinkedFile(note: vscode.Uri, link: string, column = vscode.V
   vscode.commands.executeCommand('vscode.open', target, { selection, viewColumn });
 }
 
+// The workspace folder as a webview URI, so links can show their path from there (empty outside one).
+export function workspaceUri(webview: vscode.Webview, dir: vscode.Uri): string {
+  const folder = vscode.workspace.getWorkspaceFolder(dir);
+  return folder ? webview.asWebviewUri(folder.uri).toString() + '/' : '';
+}
+
+// Title of a note: its file name without extension, `_` as spaces (as in the inline title).
+export function noteTitle(note: vscode.Uri): string {
+  return note.path.split('/').pop()!.replace(/\.[^.]+$/, '').replace(/_/g, ' ');
+}
+
+// A pasted or dropped file as a link from the note: `text` is a file URI, an absolute path, a path
+// relative to the note's folder or to the workspace ("Copy Relative Path"); a `#L12` fragment is kept.
+// The title is the note's title for Markdown files, else the file name. Undefined unless it is a file.
+export async function fileLink(note: vscode.Uri, text: string): Promise<{ href: string; title: string } | undefined> {
+  const [file, fragment] = text.trim().split('#');
+  const folder = vscode.workspace.getWorkspaceFolder(note);
+  let candidates: vscode.Uri[];
+  if (/^file:/i.test(file)) {
+    candidates = [vscode.Uri.parse(file)];
+  } else if (/^[a-z][a-z0-9+.-]+:/i.test(file) || !file) {
+    return undefined;
+  } else if (path.isAbsolute(file)) {
+    candidates = [vscode.Uri.file(file)];
+  } else {
+    candidates = [vscode.Uri.joinPath(note, '..', file), ...(folder ? [vscode.Uri.joinPath(folder.uri, file)] : [])];
+  }
+  for (const target of candidates) {
+    const stat = await fs.stat(target).then(
+      (s) => s,
+      () => undefined,
+    );
+    if (stat?.type === vscode.FileType.File) {
+      const relative = path.posix.relative(path.posix.dirname(note.path), target.path);
+      return {
+        href: encodeURI(relative) + (fragment === undefined ? '' : `#${fragment}`),
+        title: isNote(target) ? noteTitle(target) : path.posix.basename(target.path),
+      };
+    }
+  }
+  return undefined;
+}
+
+// A pasted path in Crepe's link input, made relative to the note; anything else stays as it is.
+export async function noteRelativeLink(note: vscode.Uri, text: string): Promise<string> {
+  return (await fileLink(note, text))?.href ?? text;
+}
+
 // Saves image bytes into the note's assets folder and returns the Markdown-relative path.
 
 export async function saveImage(note: vscode.Uri, name: string, mime: string, data: string): Promise<string> {
@@ -245,6 +293,45 @@ function relinkMoved(text: string, oldNote: vscode.Uri, newNote: vscode.Uri, old
   });
 }
 
+// Rewrites a note's relative links to a moved file or folder (`oldItem` → `newItem`).
+function relinkTarget(text: string, note: vscode.Uri, oldItem: vscode.Uri, newItem: vscode.Uri): string {
+  const dir = path.posix.dirname(note.path);
+  return text.replace(LINK_REF, (link) => {
+    const target = path.posix.join(dir, decodeURI(link));
+    if (NOT_RELATIVE.test(link) || (target !== oldItem.path && !target.startsWith(oldItem.path + '/'))) {
+      return link;
+    }
+    return encodeURI(path.posix.relative(dir, newItem.path + target.slice(oldItem.path.length)));
+  });
+}
+
+// Updates the links of all notes in the workspace (PDF notes included) that point at a moved item;
+// notes inside the moved item keep their links (handled by `relinkMoved`).
+async function relinkIncoming(oldItem: vscode.Uri, newItem: vscode.Uri): Promise<void> {
+  // An explicit exclude replaces files.exclude, which usually hides PDF notes.
+  const notes = await vscode.workspace.findFiles('**/*.md', '**/{node_modules,*.assets}/**');
+  const name = path.posix.basename(oldItem.path);
+  for (const note of notes) {
+    if (note.path === newItem.path || note.path.startsWith(newItem.path + '/')) {
+      continue;
+    }
+    const open = vscode.workspace.textDocuments.find((d) => d.uri.toString() === note.toString());
+    const text = open ? open.getText() : await readText(note);
+    if (text.includes(name) || text.includes(encodeURI(name))) {
+      await rewriteNote(note, (current) => relinkTarget(current, note, oldItem, newItem));
+    }
+  }
+}
+
+// Fired when files are created, renamed or deleted in VS Code, so open views recheck their links.
+export const filesChanged = new vscode.EventEmitter<void>();
+
+// The relative link paths (fragment stripped) among `hrefs` whose files don't exist, seen from `dir`.
+export async function missingLinks(dir: vscode.Uri, hrefs: string[]): Promise<string[]> {
+  const missing = await Promise.all(hrefs.map(async (href) => !(await exists(vscode.Uri.joinPath(dir, decodeURI(href))))));
+  return hrefs.filter((_, i) => missing[i]);
+}
+
 async function rewriteNote(note: vscode.Uri, change: (text: string) => Promise<string> | string): Promise<void> {
   const document = await vscode.workspace.openTextDocument(note);
   const text = await change(document.getText());
@@ -262,6 +349,7 @@ export function registerAssetSync(): vscode.Disposable {
   return vscode.Disposable.from(
     vscode.workspace.onDidRenameFiles(async (e) => {
       for (const { oldUri, newUri } of e.files) {
+        await relinkIncoming(oldUri, newUri);
         // The notes and explanations of a PDF follow it; renaming the notes in turn moves their assets folder.
         if (isPdf(oldUri) && isPdf(newUri)) {
           const edit = new vscode.WorkspaceEdit();
@@ -298,13 +386,16 @@ export function registerAssetSync(): vscode.Disposable {
           return moveAssets ? relinked.replace(oldRef, assetsRef(newUri)) : relinked;
         });
       }
+      filesChanged.fire();
     }),
     vscode.workspace.onDidCreateFiles(async (e) => {
+      filesChanged.fire();
       for (const uri of e.files.filter(isNote)) {
         await rewriteNote(uri, (text) => adoptAssets(uri, text, true));
       }
     }),
     vscode.workspace.onDidDeleteFiles(async (e) => {
+      filesChanged.fire();
       // A deleted PDF takes its notes file (and thus its assets folder) and explanations along.
       const companions = e.files.filter(isPdf).flatMap((pdf) => [notesUri(pdf), explanationsUri(pdf)]);
       const notes = await Promise.all(companions.map(async (uri) => ((await exists(uri)) ? [uri] : [])));
