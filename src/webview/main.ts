@@ -1,3 +1,4 @@
+import { redo, undo } from '@milkdown/kit/prose/history';
 import { Selection, TextSelection } from '@milkdown/kit/prose/state';
 import type { EditorView } from '@milkdown/kit/prose/view';
 import { isDrawingOpen } from './drawing';
@@ -78,6 +79,19 @@ title.addEventListener('blur', () => {
   }
   // The extension reopens the editor for the renamed file, or sends the old title back.
   post({ type: 'rename', title: text });
+});
+
+// Cmd+Z / Cmd+Shift+Z while the note has no focus (e.g. after Apply on a suggestion card, which changes
+// the note from outside): undo in the note anyway.
+document.addEventListener('keydown', (e) => {
+  const target = e.target as HTMLElement;
+  if (!editor || isDrawingOpen() || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z' || target.isContentEditable || target.closest('input, textarea, .cm-editor')) {
+    return;
+  }
+  e.preventDefault();
+  const view = editor.view();
+  (e.shiftKey ? redo : undo)(view.state, view.dispatch);
+  view.focus();
 });
 
 // ---------- Search (Cmd+F) ----------

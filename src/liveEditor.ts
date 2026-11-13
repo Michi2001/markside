@@ -10,6 +10,8 @@ import type { Fold } from './webview/fold';
 import type { ClaudeImage } from './webview/noteEditor';
 
 const CLAUDE_MENTION_COMMAND = 'claude-vscode.insertAtMention';
+// Accepted suggestions per panel that undo can bring back.
+const MAX_ACCEPTED = 20;
 
 export function getTheme(): string {
   return vscode.workspace.getConfiguration('mdLive').get<string>('theme', 'auto');
@@ -83,6 +85,7 @@ export class LiveEditorProvider implements vscode.CustomTextEditorProvider {
         return;
       }
       const text = document.getText();
+      syncAccepted(text);
       if (text === webviewText) {
         return;
       }
@@ -122,6 +125,30 @@ export class LiveEditorProvider implements vscode.CustomTextEditorProvider {
       const text = new TextDecoder().decode(await vscode.workspace.fs.readFile(suggestions));
       await vscode.workspace.fs.writeFile(suggestions, Buffer.from(removeSuggestion(text, id)));
     };
+    // Accepted suggestions come back when the change is undone (the note's text is as before again, or
+    // the quote is back and the replacement gone) and go again on redo.
+    let accepted: { id: string; source: string; before: string; after: string; quote: string; body: string; restored: boolean }[] = [];
+    const syncAccepted = (text: string): void => {
+      for (const a of accepted) {
+        const undone = text === a.before || (!!a.body && !!findQuote(text, a.quote) && !findQuote(text, a.body));
+        if (!a.restored && undone) {
+          a.restored = true;
+          suggestionFileQueue = suggestionFileQueue.then(async () => {
+            const current = (await readSuggestionFile()).trim();
+            if (suggestionSource(current, a.id)) {
+              return;
+            }
+            await vscode.workspace.fs.writeFile(suggestions, Buffer.from(`${current && current + '\n\n'}${a.source}\n`));
+          });
+        } else if (a.restored && text === a.after) {
+          a.restored = false;
+          suggestionFileQueue = suggestionFileQueue.then(() => removeFromFile(a.id));
+        }
+      }
+    };
+    let suggestionFileQueue: Promise<void> = Promise.resolve();
+    const readSuggestionFile = async (): Promise<string> =>
+      new TextDecoder().decode(await vscode.workspace.fs.readFile(suggestions).then((data) => data, () => new Uint8Array()));
     const suggestionWatcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(docDir, suggestions.path.slice(docDir.path.length + 1)));
     suggestionWatcher.onDidCreate(sendSuggestions);
     suggestionWatcher.onDidChange(sendSuggestions);
@@ -251,7 +278,12 @@ export class LiveEditorProvider implements vscode.CustomTextEditorProvider {
               return;
             }
             const body = document.eol === vscode.EndOfLine.CRLF ? suggestion.body.replace(/\r?\n/g, '\r\n') : suggestion.body;
-            await applyMinimalEdit(document, text.slice(0, at.start) + body + text.slice(at.end));
+            const after = text.slice(0, at.start) + body + text.slice(at.end);
+            const source = suggestionSource(await readSuggestionFile(), suggestion.id);
+            if (source) {
+              accepted = [...accepted.filter((a) => a.id !== suggestion.id).slice(-(MAX_ACCEPTED - 1)), { id: suggestion.id, source, before: text, after, quote: suggestion.quote, body: suggestion.body, restored: false }];
+            }
+            await applyMinimalEdit(document, after);
             await removeFromFile(suggestion.id);
           });
           break;

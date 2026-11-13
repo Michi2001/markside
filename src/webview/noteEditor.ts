@@ -1,13 +1,13 @@
 import { Crepe } from '@milkdown/crepe';
 import '@milkdown/crepe/theme/common/style.css';
 import { imageBlockSchema } from '@milkdown/kit/component/image-block';
-import { commandsCtx, editorViewCtx, remarkPluginsCtx, remarkStringifyOptionsCtx } from '@milkdown/kit/core';
+import { commandsCtx, editorViewCtx, parserCtx, remarkPluginsCtx, remarkStringifyOptionsCtx } from '@milkdown/kit/core';
 import { clearTextInCurrentBlockCommand, inlineCodeSchema, listItemSchema } from '@milkdown/kit/preset/commonmark';
 import { exitTable } from '@milkdown/kit/preset/gfm';
 import { toggleMark } from '@milkdown/kit/prose/commands';
 import { type EditorState, NodeSelection, Plugin, PluginKey, TextSelection } from '@milkdown/kit/prose/state';
 import { Decoration, DecorationSet, type EditorView } from '@milkdown/kit/prose/view';
-import { $prose, callCommand, insert, replaceAll } from '@milkdown/kit/utils';
+import { $prose, callCommand, insert } from '@milkdown/kit/utils';
 import { AI_MARK } from '../sidecar';
 import { brokenLinks } from './brokenLinks';
 import { type Drawing, drawingFile, drawingPng, imageDrawing, isDrawing, isDrawingOpen, loadDrawing, openDrawingEditor } from './drawing';
@@ -185,8 +185,24 @@ export async function createNoteEditor(
     crepe,
     root,
     view: () => crepe.editor.action((ctx) => ctx.get(editorViewCtx)),
+    // Replaces only the changed middle, so the cursor stays and undo reverts just that part.
     setMarkdown: (markdown) => {
-      crepe.editor.action(replaceAll(markdown));
+      crepe.editor.action((ctx) => {
+        const view = ctx.get(editorViewCtx);
+        const next = ctx.get(parserCtx)(markdown);
+        const old = view.state.doc;
+        const start = old.content.findDiffStart(next.content);
+        if (start === null) {
+          return;
+        }
+        let { a: endOld, b: endNew } = old.content.findDiffEnd(next.content)!;
+        const overlap = start - Math.min(endOld, endNew);
+        if (overlap > 0) {
+          endOld += overlap;
+          endNew += overlap;
+        }
+        view.dispatch(view.state.tr.replace(start, endOld, next.slice(start, endNew)));
+      });
       lastSynced = crepe.getMarkdown();
     },
   };
@@ -552,10 +568,10 @@ export function selectedImages(state: EditorState): Promise<ClaudeImage[]> {
 // under the pointer, asks about that suggestion.
 export async function sendSelection(propose = false): Promise<void> {
   const selection = window.getSelection();
-  const selected = selection && !selection.isCollapsed ? selection.anchorNode?.parentElement?.closest<HTMLElement>('.mdlive-suggestion') : null;
-  const suggestion = selected ?? document.querySelector<HTMLElement>('.mdlive-suggestion:hover');
+  const selected = selection && !selection.isCollapsed ? selection.anchorNode?.parentElement?.closest<HTMLElement>('.mdlive-suggestion, .mdlive-sugg-row') : null;
+  const suggestion = selected ?? document.querySelector<HTMLElement>('[data-suggestion]:hover');
   if (suggestion) {
-    post({ type: 'selection', text: selected ? selection!.toString() : '', propose, suggestion: suggestion.dataset.id });
+    post({ type: 'selection', text: selected ? selection!.toString() : '', propose, suggestion: suggestion.dataset.suggestion });
     return;
   }
   if (!active) {

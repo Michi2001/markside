@@ -1,13 +1,13 @@
 import { type EditorState, Plugin, Selection, type TextSelection } from '@milkdown/kit/prose/state';
 import { $prose } from '@milkdown/kit/utils';
 import type { EditorView } from '@milkdown/kit/prose/view';
-import katex from 'katex';
 import * as pdfjs from 'pdfjs-dist';
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist';
 import { type Anchor, type Divider, type Proposal, type Rect, type Section, formatAnchor, pageExplanation, pageKey } from '../../sidecar';
 import { isDrawingOpen } from '../drawing';
 import { type Fold, foldPlugin, getFolds, setFolds, toggleFold } from '../fold';
 import { HIGHLIGHT_COLORS, colorFromStyle } from '../highlight';
+import { inlineHtml } from '../inline';
 import { applyFontSize, applyInit, handleHostMessage, host, noteFontSize, post, saveFile } from '../host';
 import { installSearch, refreshSearch, rememberPosition, scrollToRect } from '../search';
 import { setSuggestions, suggestionPlugin } from '../suggestions';
@@ -1151,26 +1151,6 @@ function applyProposals(): void {
     accept.addEventListener('mousedown', answer('acceptProposal'));
     reject.addEventListener('mousedown', answer('rejectProposal'));
   }
-}
-
-// A line of a proposal as HTML: math via KaTeX, bold, italics and code; everything else as text.
-function inlineHtml(markdown: string): string {
-  const escape = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  return markdown
-    .split(/(\$\$[^$]+\$\$|\$[^$\n]+\$|`[^`]+`)/)
-    .map((part, i) => {
-      if (i % 2 === 0) {
-        return escape(part)
-          .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-          .replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>');
-      }
-      if (part.startsWith('`')) {
-        return `<code>${escape(part.slice(1, -1))}</code>`;
-      }
-      const display = part.startsWith('$$');
-      return katex.renderToString(part.slice(display ? 2 : 1, display ? -2 : -1), { throwOnError: false });
-    })
-    .join('');
 }
 
 // What Alt+K in an editor asks about: the selected text, else the bullet at the cursor.
