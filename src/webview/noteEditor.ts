@@ -18,6 +18,7 @@ import { htmlBlock, remarkHtmlBlocks } from './htmlBlock';
 import { createImageBlockView, extendImageBlockSchema, remarkHtmlImages } from './imageView';
 import { indentListItems, moveBlocksKeymap } from './moveBlocks';
 import { insertListImage, listImages, listItemHandler, remarkListImages } from './listImages';
+import { evaluateLatex, formatResult } from './calc';
 import { renderMermaid } from './mermaid';
 import './style.css';
 
@@ -237,7 +238,10 @@ export async function createNoteEditor(
             : caret === input?.textContent?.length && e.key === 'ArrowRight'
               ? 'after'
               : undefined;
-      if (input && !e.metaKey && !e.ctrlKey && autoPair(e.key)) {
+      if (input && !e.metaKey && !e.ctrlKey && (autoPair(e.key) || (e.key === '=' && autoCalc(input)))) {
+        e.preventDefault();
+        e.stopPropagation();
+      } else if (!input && e.key === '$' && !e.metaKey && !e.ctrlKey && calcOnClose(editor.view())) {
         e.preventDefault();
         e.stopPropagation();
       } else if (exit && closeFormula(editor, true, exit === 'before')) {
@@ -392,6 +396,40 @@ function autoPair(key: string): boolean {
     return true;
   }
   return false;
+}
+
+// `=` typed at the end of a formula input whose last part (after the previous `=`/`\approx`) is plain
+// arithmetic appends the result. Returns true if handled.
+function autoCalc(input: Element): boolean {
+  const text = input.textContent ?? '';
+  if (caretOffset(input) !== text.length) {
+    return false;
+  }
+  const value = evaluateLatex(text.split(/=|\\approx/).pop()!);
+  if (value === undefined) {
+    return false;
+  }
+  document.execCommand('insertText', false, `${/\s$/.test(text) ? '' : ' '}${formatResult(value)}`);
+  return true;
+}
+
+// The closing `$` of `$5+5=` creates the formula with the result (`5+5 = 10`) instead of Crepe's
+// input rule. Returns true if handled.
+function calcOnClose(view: EditorView): boolean {
+  const { selection, schema } = view.state;
+  const { $from } = selection;
+  if (!selection.empty || $from.parent.type.spec.code || !schema.nodes.math_inline) {
+    return false;
+  }
+  const match = /\$([^$]+?)\s*=\s*$/.exec($from.parent.textBetween(0, $from.parentOffset, undefined, '￼'));
+  const value = match && evaluateLatex(match[1].split(/=|\\approx/).pop()!);
+  if (value === undefined || value === null) {
+    return false;
+  }
+  const formula = `${match![1]} ${formatResult(value)}`;
+  const tr = view.state.tr.replaceWith(selection.from - match![0].length, selection.from, schema.nodes.math_inline.create({ value: formula }));
+  view.dispatch(tr.scrollIntoView());
+  return true;
 }
 
 // Characters before the caret inside `el`, or undefined if the selection is not a caret in it.
