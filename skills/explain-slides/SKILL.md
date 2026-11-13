@@ -32,7 +32,7 @@ Format (exactly this, the extension parses it):
 - Title slides and pure agenda/"Questions?" slides: just the key message, no bullets.
 - Markdown and math (`$…$`) are allowed.
 - Never use italics (`*…*`, `_…_`): italic text in the file marks the user's own additions. Emphasize with bold instead.
-- Language: the one the prompt names (the extension always names one, from its setting `mdLive.claudeLanguage`), otherwise English; the same for slides in another language. Keep established English technical terms.
+- Language: the one the prompt names (the extension always names one, from its setting `mdLive.claudeLanguage`), otherwise English; the same for slides in another language. English technical terms stay in English; don't translate them (e.g. "Overfitting", not "Überanpassung").
 - Pages in ascending order.
 
 ## Process

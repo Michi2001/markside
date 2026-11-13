@@ -3,7 +3,7 @@ import * as vscode from 'vscode';
 import { navigationKeys } from './keybindings';
 import { claudeImageLines, cleanupAssets, explanationsUri, fileLink, filesChanged, loadFolds, missingLinks, noteRelativeLink, notesUri, openLinkedFile, proposalsUri, saveFolds, saveImage, suggestionsUri, workspaceUri, writeClaudeContext } from './assets';
 import { DrawingServer, getDrawingDevice } from './drawingServer';
-import { type PdfView, explainSlides, getClaudeLanguage, isExplaining } from './explain';
+import { type PdfView, TERMS_RULE, explainSlides, getClaudeLanguage, isExplaining } from './explain';
 import type { FontSizes } from './fontSizes';
 import { applyAdopted, applyMinimalEdit, getTheme, queueEdit, sendSelectionToClaude } from './liveEditor';
 import { preserveSource } from './preserve';
@@ -817,7 +817,7 @@ function claudeContext(
       '',
       `After answering in the chat, propose an annotation on ${target}: write it into \`${rel(proposal.file)}\`, in section \`## ${proposal.id}\` below ${quote ? 'the quoted line' : 'its heading'} (Edit tool, change nothing else in that file). Once I accept it, it is added to ${where}${quote && bullet ? ' as a sub-bullet below that bullet' : ''}${explanation ? '' : ', marked as written by you'}.`,
       '',
-      `Keep it short, much shorter than your chat answer: only the core of what your answer adds, in as few words as possible, in the terse style of notes (no full explanation, the detail stays in the chat), in ${getClaudeLanguage()}${getClaudeLanguage() === 'English' ? '' : ' (technical terms in English)'}, no repetition of what it annotates, no heading, no italics (italic text is mine). Format: one short line; when it covers several things (terms, cases, steps, examples), that line as a lead-in followed by a Markdown bullet list, one point per bullet. If the answer adds nothing worth keeping, leave the section empty.`,
+      `Keep it short, much shorter than your chat answer: only the core of what your answer adds, in as few words as possible, in the terse style of notes (no full explanation, the detail stays in the chat), in ${getClaudeLanguage()} (${TERMS_RULE.slice(0, -1)}), no repetition of what it annotates, no heading, no italics (italic text is mine). Format: one short line; when it covers several things (terms, cases, steps, examples), that line as a lead-in followed by a Markdown bullet list, one point per bullet. If the answer adds nothing worth keeping, leave the section empty.`,
       '',
       '## Corrections',
       '',
@@ -835,7 +835,7 @@ function claudeContext(
       '',
       `\`<n>\` is a number not used yet in that file. \`page <P> · <target>\` names the text changed: \`page <P> · explanation\` for your explanation of page P, \`page <P> · note <key>\` for my note, where the key is \`page:<P>\` for the page note \`## Page <P>\` and the anchor after \`#\` for a note \`### [label](#<anchor>)\`${own ? ` (the one in question: \`${own}\`)` : ''}.`,
       '',
-      `Only correct what is clearly wrong (wrong statements, formulas, terms or names; check against the PDF). No rewording, no style changes, no additions or extra details: when in doubt, leave it. Keep each replacement as short as the text it replaces, in its language and terse style. One section per independent change. If nothing is wrong, say so in the chat and write no section. This also holds for my follow-up messages in this conversation.`,
+      `Only correct what is clearly wrong (wrong statements, formulas, terms or names; check against the PDF). No rewording, no style changes, no additions or extra details: when in doubt, leave it. Keep each replacement as short as the text it replaces, in its language and terse style; ${TERMS_RULE} One section per independent change. If nothing is wrong, say so in the chat and write no section. This also holds for my follow-up messages in this conversation.`,
     );
   } else {
     lines.push(
