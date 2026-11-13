@@ -1,4 +1,5 @@
 import { Crepe } from '@milkdown/crepe';
+import katex from 'katex';
 import '@milkdown/crepe/theme/common/style.css';
 import { imageBlockSchema } from '@milkdown/kit/component/image-block';
 import { commandsCtx, editorViewCtx, parserCtx, remarkPluginsCtx, remarkStringifyOptionsCtx } from '@milkdown/kit/core';
@@ -238,6 +239,7 @@ export async function createNoteEditor(
     },
   });
   lastSynced = crepe.getMarkdown();
+  livePreview(editor);
 
   root.addEventListener('focusin', () => (active = editor));
   // Crepe's formula tooltip stays open as long as the formula is selected: Escape, Enter, an arrow key
@@ -256,10 +258,25 @@ export async function createNoteEditor(
             : caret === input?.textContent?.length && e.key === 'ArrowRight'
               ? 'after'
               : undefined;
-      if (input && !e.metaKey && !e.ctrlKey && (autoPair(e.key) || (e.key === '=' && autoCalc(input)))) {
+      const empty = input && !input.textContent;
+      if (input && !e.metaKey && !e.ctrlKey && e.key === '$') {
+        // `$$` stays text, so Crepe's input rule still turns `$$ ` into a math block.
+        if (empty) {
+          formulaToText(editor.view(), '$$');
+        } else {
+          closeFormula(editor, true);
+        }
         e.preventDefault();
         e.stopPropagation();
-      } else if (!input && e.key === '$' && !e.metaKey && !e.ctrlKey && calcOnClose(editor.view())) {
+      } else if (empty && plain && (e.key === ' ' || e.key === 'Backspace')) {
+        // A literal `$` after all (prices): a space or Backspace right after opening the formula.
+        formulaToText(editor.view(), e.key === ' ' ? '$ ' : '$');
+        e.preventDefault();
+        e.stopPropagation();
+      } else if (input && !e.metaKey && !e.ctrlKey && (autoPair(e.key) || (e.key === '=' && autoCalc(input)))) {
+        e.preventDefault();
+        e.stopPropagation();
+      } else if (!input && e.key === '$' && !e.metaKey && !e.ctrlKey && (calcOnClose(editor.view()) || openFormula(editor.view()))) {
         e.preventDefault();
         e.stopPropagation();
       } else if (exit && closeFormula(editor, true, exit === 'before')) {
@@ -460,6 +477,67 @@ function calcOnClose(view: EditorView): boolean {
   return true;
 }
 
+// Renders the formula input's text into the selected formula while typing. Crepe stores the input
+// only on closing, and storing it earlier would rebuild the input and lose the caret. ProseMirror
+// ignores DOM changes inside leaf nodes, so the formula's own DOM can be rewritten; an incomplete
+// formula keeps the last one that parsed. Closing the formula renders it from the stored value again.
+function livePreview(editor: NoteEditor): void {
+  const tooltip = editor.root.querySelector('.milkdown-latex-inline-edit');
+  if (!tooltip) {
+    console.warn('Markside: formula tooltip not found, no live preview');
+    return;
+  }
+  new MutationObserver(() => {
+    const input = tooltip.querySelector('.ProseMirror');
+    const view = editor.view();
+    const { selection } = view.state;
+    if (!input || !(selection instanceof NodeSelection) || selection.node.type.name !== 'math_inline') {
+      return;
+    }
+    const dom = view.nodeDOM(selection.from);
+    if (!(dom instanceof HTMLElement)) {
+      return;
+    }
+    const text = input.textContent ?? '';
+    try {
+      dom.innerHTML = katex.renderToString(text, { throwOnError: true });
+    } catch (e) {
+      if (!(e instanceof katex.ParseError)) {
+        throw e;
+      }
+    }
+  }).observe(tooltip, { subtree: true, childList: true, characterData: true });
+}
+
+// `$` in the text opens an empty inline formula and its input right away, so brackets and `=` work
+// from the first character; the next `$` closes it again. Stays a plain `$` after a letter, digit or
+// backslash, inside code and when the paragraph already has an unclosed `$` (closed by Crepe's input
+// rule as before). Returns true if handled.
+function openFormula(view: EditorView): boolean {
+  const { selection, schema } = view.state;
+  const { $from } = selection;
+  if (!selection.empty || $from.parent.type.spec.code || !schema.nodes.math_inline || $from.marks().some((m) => m.type.spec.code)) {
+    return false;
+  }
+  const before = $from.parent.textBetween(0, $from.parentOffset, undefined, '￼');
+  if (/[\p{L}\p{N}\\]$/u.test(before) || (before.match(/\$/g)?.length ?? 0) % 2 === 1) {
+    return false;
+  }
+  // Crepe's tooltip can't show an empty formula (it builds its input with `schema.text(value)`, which
+  // rejects ''), so it starts as a space that is deleted from the input once it has the focus.
+  const tr = view.state.tr.replaceSelectionWith(schema.nodes.math_inline.create({ value: ' ' }), false);
+  view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, selection.from)).scrollIntoView());
+  return focusFormulaInput(view, false, true);
+}
+
+// Replaces the selected (empty) formula by plain text and puts the cursor behind it.
+function formulaToText(view: EditorView, text: string): void {
+  const { from, to } = view.state.selection;
+  const tr = view.state.tr.replaceWith(from, to, view.state.schema.text(text));
+  view.dispatch(tr.setSelection(TextSelection.create(tr.doc, from + text.length)));
+  view.focus();
+}
+
 // Characters before the caret inside `el`, or undefined if the selection is not a caret in it.
 function caretOffset(el: Element): number | undefined {
   const sel = window.getSelection();
@@ -488,17 +566,24 @@ function selectFormula(view: EditorView, forward: boolean): boolean {
   return true;
 }
 
-// Moves the focus into Crepe's input of the selected formula, the caret at its start or end. Returns
-// false if no formula is selected.
-function focusFormulaInput(view: EditorView, atStart: boolean): boolean {
+// Moves the focus into Crepe's input of the selected formula, the caret at its start or end (or
+// empties it with `clear`). Returns false if no formula is selected.
+function focusFormulaInput(view: EditorView, atStart: boolean, clear = false): boolean {
   const { selection } = view.state;
   if (!(selection instanceof NodeSelection) || selection.node.type.name !== 'math_inline') {
     return false;
   }
-  // The tooltip may render its input only after the current update.
-  requestAnimationFrame(() => {
+  // The tooltip renders its input after the current update (Vue, a microtask); focus it as early as
+  // possible so keys typed right away land in it, else retry on the next frame.
+  const focus = (retry: boolean) => {
     const input = view.dom.parentElement?.querySelector<HTMLElement>('.milkdown-latex-inline-edit[data-show="true"] .ProseMirror');
-    if (!input || !view.state.selection.eq(selection)) {
+    if (!view.state.selection.eq(selection)) {
+      return;
+    }
+    if (!input) {
+      if (retry) {
+        requestAnimationFrame(() => focus(false));
+      }
       return;
     }
     input.focus();
@@ -507,7 +592,14 @@ function focusFormulaInput(view: EditorView, atStart: boolean): boolean {
     range.collapse(atStart);
     window.getSelection()?.removeAllRanges();
     window.getSelection()?.addRange(range);
-  });
+    if (clear) {
+      range.selectNodeContents(input);
+      window.getSelection()?.removeAllRanges();
+      window.getSelection()?.addRange(range);
+      document.execCommand('delete');
+    }
+  };
+  queueMicrotask(() => focus(true));
   return true;
 }
 
