@@ -4,7 +4,7 @@ import { imageBlockSchema } from '@milkdown/kit/component/image-block';
 import { commandsCtx, editorViewCtx, remarkPluginsCtx, remarkStringifyOptionsCtx } from '@milkdown/kit/core';
 import { clearTextInCurrentBlockCommand, inlineCodeSchema, listItemSchema } from '@milkdown/kit/preset/commonmark';
 import { toggleMark } from '@milkdown/kit/prose/commands';
-import { type EditorState, NodeSelection, Plugin, TextSelection } from '@milkdown/kit/prose/state';
+import { type EditorState, NodeSelection, Plugin, PluginKey, TextSelection } from '@milkdown/kit/prose/state';
 import { Decoration, DecorationSet, type EditorView } from '@milkdown/kit/prose/view';
 import { $prose, callCommand, insert, replaceAll } from '@milkdown/kit/utils';
 import { AI_MARK } from '../sidecar';
@@ -207,7 +207,7 @@ export async function createNoteEditor(
       onChange(markdown);
     });
   });
-  crepe.editor.use(moveBlocksKeymap).use(listImages).use(highlight).use(dim).use(htmlBlock).use(aiAnnotations).use(brokenLinks);
+  crepe.editor.use(moveBlocksKeymap).use(listImages).use(highlight).use(dim).use(htmlBlock).use(aiAnnotations).use(brokenLinks).use(codeMode);
   configure?.(crepe);
   await crepe.create();
   const view = editor.view();
@@ -407,6 +407,40 @@ const HEADING_KEYS: Record<string, number> = {
   Digit6: 6,
 };
 
+// Alt+C with only a cursor: the code mark is not inclusive (typing at the end of a code span leaves
+// it), so the stored mark would only cover the first typed character. While this mode is on, the mark
+// is stored again after every edit that ends in code; Alt+C again or moving the cursor ends it.
+const codeModeKey = new PluginKey<boolean>('mdlive-code-mode');
+const codeMode = $prose(
+  () =>
+    new Plugin<boolean>({
+      key: codeModeKey,
+      state: {
+        init: () => false,
+        apply: (tr, on, _old, state) => {
+          const meta = tr.getMeta(codeModeKey) as boolean | undefined;
+          if (meta !== undefined) {
+            return meta;
+          }
+          if (!on || (tr.selectionSet && !tr.docChanged)) {
+            return false;
+          }
+          const $cursor = (state.selection as TextSelection).$cursor;
+          return !tr.docChanged || !!$cursor?.nodeBefore?.marks.some((mark) => mark.type.name === 'inlineCode');
+        },
+      },
+      appendTransaction: (_trs, _old, state) => {
+        const $cursor = (state.selection as TextSelection).$cursor;
+        const code = state.schema.marks.inlineCode;
+        if (!codeModeKey.getState(state) || !$cursor || !code) {
+          return null;
+        }
+        const marks = state.storedMarks ?? $cursor.marks();
+        return code.isInSet(marks) ? null : state.tr.setStoredMarks(code.create().addToSet(marks));
+      },
+    }),
+);
+
 // Runs a formatting command on the selection; with only a cursor it toggles the format for what is
 // typed next (stored marks). `wholeItem` (Alt+Shift) applies it to the whole text of the touched list
 // items instead, then restores the cursor.
@@ -420,7 +454,11 @@ export function runFormatCommand(editor: NoteEditor, command: string, payload?: 
   }
   if (command === 'ToggleInlineCode' && view.state.selection.empty) {
     // Milkdown's ToggleInlineCode does nothing without a selection.
-    editor.crepe.editor.action((ctx) => toggleMark(inlineCodeSchema.type(ctx))(view.state, view.dispatch));
+    editor.crepe.editor.action((ctx) => {
+      const code = inlineCodeSchema.type(ctx);
+      // The mode switches in the same transaction, or `codeMode` would store the removed mark again.
+      toggleMark(code)(view.state, (tr) => view.dispatch(tr.setMeta(codeModeKey, !!code.isInSet(tr.storedMarks ?? []))));
+    });
   } else {
     editor.crepe.editor.action(callCommand(command, payload));
   }
