@@ -473,7 +473,7 @@ async function noteContext(
         : `Review the whole note${pdfs.length ? ' against the original' : ''}: is it correct and precise, are there typos, is a central point missing? Give a short overview in the chat and suggest each correction.`;
     lines.push(
       '', '## Suggested changes', '', task, '',
-      `Don't edit the note itself: write each change as its own section into \`${rel(suggestions)}\` (create it if missing; leave the other sections alone). I accept or dismiss each one in the note; accepting replaces the quoted text with the replacement. Format:`,
+      `Unless I explicitly ask you to edit the note directly, don't edit the note itself: write each change as its own section into \`${rel(suggestions)}\` (create it if missing; leave the other sections alone). I accept or dismiss each one in the note; accepting replaces the quoted text with the replacement. Format:`,
       '', '```markdown',
       '## s<n> · line <L> · <short title>', '',
       '> <the exact text of the note it replaces, copied verbatim from the Markdown source (with its formatting and list markers), a whole sentence or line; several lines each start with `>`>', '',
@@ -481,11 +481,13 @@ async function noteContext(
       'Why: <one short sentence>',
       '```', '',
       `Mainly correct what is there (wrong or imprecise statements, misleading wording, typos). Add something only if a central point that really matters is missing entirely; no extra examples or details, and don't expand what I kept short on purpose. Keep every replacement concise, in the terse style of the note: when it answers my question, only the core of the answer in as few words as possible (a short sentence or a few short bullets, not an explanation; the detail belongs in the chat), never longer than needed. \`<n>\` is a number not used yet in that file; \`<L>\` is the line of the note where the quote starts (as the Read tool numbers it), it decides which occurrence is meant when the quoted text appears more than once. One section per independent change, so I can take them one by one; write in the note's language (${TERMS_RULE.slice(0, -1)}). This also holds for my follow-up messages about this note in this conversation.`,
+      '', `Exception: if I explicitly ask you to edit the note directly, edit \`${rel(document.uri)}\` itself instead (Edit tool, change only what I asked for, leave the rest of the note untouched).`,
     );
   } else {
     lines.push(
       '', '## Answer only', '',
       "Only answer in the chat, don't edit any files.",
+      `Exception: if I explicitly ask you to edit the note directly, edit \`${rel(document.uri)}\` itself instead (Edit tool, change only what I asked for, leave the rest of the note untouched).`,
     );
   }
   return writeClaudeContext(document.uri, lines.join('\n') + '\n');

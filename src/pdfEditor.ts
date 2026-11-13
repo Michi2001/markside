@@ -836,11 +836,14 @@ function claudeContext(
       `\`<n>\` is a number not used yet in that file. \`page <P> · <target>\` names the text changed: \`page <P> · explanation\` for your explanation of page P, \`page <P> · note <key>\` for my note, where the key is \`page:<P>\` for the page note \`## Page <P>\` and the anchor after \`#\` for a note \`### [label](#<anchor>)\`${own ? ` (the one in question: \`${own}\`)` : ''}.`,
       '',
       `Only correct what is clearly wrong (wrong statements, formulas, terms or names; check against the PDF). No rewording, no style changes, no additions or extra details: when in doubt, leave it. Keep each replacement as short as the text it replaces, in its language and terse style; ${TERMS_RULE} One section per independent change. If nothing is wrong, say so in the chat and write no section. This also holds for my follow-up messages in this conversation.`,
+      '',
+      `Exception: if I explicitly ask you to edit my note or your explanation directly, edit \`${rel(notesUri(pdf))}\` (my notes) or \`${rel(explanationsUri(pdf))}\` (your explanations) itself instead (Edit tool, change only what I asked for, leave everything else untouched; no italics in your explanations).`,
     );
   } else {
     lines.push(
       '', '## Answer only', '',
       "Only answer in the chat, don't edit any files.",
+      `Exception: if I explicitly ask you to edit my note or your explanation directly, edit \`${rel(notesUri(pdf))}\` (my notes) or \`${rel(explanationsUri(pdf))}\` (your explanations) itself instead (Edit tool, change only what I asked for, leave everything else untouched; no italics in your explanations).`,
     );
   }
   return lines.join('\n').trimEnd() + '\n';
