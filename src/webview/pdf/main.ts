@@ -2132,8 +2132,10 @@ window.addEventListener(
     const typingCard = [...cards.values()].find((c) => c.el === cardEl);
     // Typing in Claude's explanation (part of the page note card).
     const inClaude = !!(document.activeElement as HTMLElement | null)?.closest('.claude');
-    // Shift+Enter finishes editing a card (outside code blocks, where it stays a line break).
-    if (e.key === 'Enter' && e.shiftKey && typingCard && !e.altKey && !e.metaKey && !e.ctrlKey && !(document.activeElement as HTMLElement).closest('.cm-editor')) {
+    // Shift+Enter finishes editing a card (outside code blocks, where it stays a line break, and tables,
+    // which it leaves).
+    const inBlock = () => !!getSelection()?.anchorNode?.parentElement?.closest('.cm-editor, td, th');
+    if (e.key === 'Enter' && e.shiftKey && typingCard && !e.altKey && !e.metaKey && !e.ctrlKey && !inBlock()) {
       e.preventDefault();
       e.stopImmediatePropagation();
       (document.activeElement as HTMLElement).blur();

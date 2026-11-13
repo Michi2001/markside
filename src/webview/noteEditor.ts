@@ -3,6 +3,7 @@ import '@milkdown/crepe/theme/common/style.css';
 import { imageBlockSchema } from '@milkdown/kit/component/image-block';
 import { commandsCtx, editorViewCtx, remarkPluginsCtx, remarkStringifyOptionsCtx } from '@milkdown/kit/core';
 import { clearTextInCurrentBlockCommand, inlineCodeSchema, listItemSchema } from '@milkdown/kit/preset/commonmark';
+import { exitTable } from '@milkdown/kit/preset/gfm';
 import { toggleMark } from '@milkdown/kit/prose/commands';
 import { type EditorState, NodeSelection, Plugin, PluginKey, TextSelection } from '@milkdown/kit/prose/state';
 import { Decoration, DecorationSet, type EditorView } from '@milkdown/kit/prose/view';
@@ -19,6 +20,7 @@ import { createImageBlockView, extendImageBlockSchema, remarkHtmlImages } from '
 import { indentListItems, moveBlocksKeymap } from './moveBlocks';
 import { insertListImage, listImages, listItemHandler, remarkListImages } from './listImages';
 import { renderMermaid } from './mermaid';
+import { breakHandler, cellBreak, cellEnter, inCell, remarkTableBreaks, tableBullets } from './tableLines';
 import './style.css';
 
 // A Crepe editor for one piece of Markdown: the whole note in the Markdown editor, one annotation in
@@ -188,8 +190,8 @@ export async function createNoteEditor(
     },
   };
   crepe.editor.config((ctx) => {
-    ctx.update(remarkStringifyOptionsCtx, (prev) => ({ ...prev, bullet: '-' as const, handlers: { ...prev.handlers, listItem: listItemHandler } }));
-    ctx.update(remarkPluginsCtx, (prev) => [...prev, remarkHtmlImages, remarkListImages, remarkHtmlBlocks]);
+    ctx.update(remarkStringifyOptionsCtx, (prev) => ({ ...prev, bullet: '-' as const, handlers: { ...prev.handlers, listItem: listItemHandler, break: breakHandler } }));
+    ctx.update(remarkPluginsCtx, (prev) => [...prev, remarkHtmlImages, remarkListImages, remarkHtmlBlocks, remarkTableBreaks]);
     ctx.update(imageBlockSchema.key, extendImageBlockSchema);
     // Milkdown creates new list items as loose (`spread: true`), so an item that gets a sublist was
     // saved with a blank line before it. Parsed items keep the spread of their Markdown.
@@ -207,7 +209,7 @@ export async function createNoteEditor(
       onChange(markdown);
     });
   });
-  crepe.editor.use(moveBlocksKeymap).use(listImages).use(highlight).use(dim).use(htmlBlock).use(aiAnnotations).use(brokenLinks).use(codeMode).use(formulaFocus);
+  crepe.editor.use(moveBlocksKeymap).use(listImages).use(highlight).use(dim).use(htmlBlock).use(aiAnnotations).use(brokenLinks).use(codeMode).use(formulaFocus).use(tableBullets);
   configure?.(crepe);
   await crepe.create();
   const view = editor.view();
@@ -243,7 +245,17 @@ export async function createNoteEditor(
       } else if (!input && plain && (e.key === 'ArrowRight' || e.key === 'ArrowLeft') && selectFormula(editor.view(), e.key === 'ArrowRight')) {
         e.preventDefault();
         e.stopPropagation();
-      } else if (!input && plain && e.key === 'Enter' && focusFormulaInput(editor.view(), false)) {
+      } else if (!input && e.key === 'Enter' && e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && inCell(editor.view().state)) {
+        // In a table Shift+Enter leaves it (Enter starts a new line in the cell).
+        e.preventDefault();
+        e.stopPropagation();
+        editor.crepe.editor.action(callCommand(exitTable.key));
+      } else if (
+        !input &&
+        plain &&
+        e.key === 'Enter' &&
+        (focusFormulaInput(editor.view(), false) || cellEnter(editor.view()) || cellBreak(editor.view()))
+      ) {
         // Enter on a formula selected with the arrow keys opens it for editing.
         e.preventDefault();
         e.stopPropagation();
