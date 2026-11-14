@@ -22,3 +22,17 @@ export function shiftHeading(view: EditorView, up: boolean): boolean {
   view.dispatch(view.state.tr.setNodeMarkup($from.before(), undefined, { ...node.attrs, level }));
   return true;
 }
+
+// Backspace at the start of a heading: with an empty paragraph above it deletes that paragraph (the
+// heading moves up a line), otherwise it does nothing. Milkdown's Backspace would downgrade the heading.
+export function headingBackspace(view: EditorView): boolean {
+  const { $from, empty } = view.state.selection;
+  if (!empty || $from.parent.type.name !== 'heading' || $from.parentOffset > 0) {
+    return false;
+  }
+  const above = $from.index(-1) > 0 ? $from.node(-1).child($from.index(-1) - 1) : null;
+  if (above?.type.name === 'paragraph' && above.content.size === 0) {
+    view.dispatch(view.state.tr.delete($from.before() - above.nodeSize, $from.before()).scrollIntoView());
+  }
+  return true;
+}

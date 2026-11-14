@@ -12,7 +12,7 @@ import { $prose, callCommand, insert } from '@milkdown/kit/utils';
 import { AI_MARK } from '../sidecar';
 import { brokenLinks } from './brokenLinks';
 import { type Drawing, drawingFile, drawingPng, imageDrawing, isDrawing, isDrawingOpen, loadDrawing, openDrawingEditor } from './drawing';
-import { setHeading, shiftHeading } from './headings';
+import { headingBackspace, setHeading, shiftHeading } from './headings';
 import { dim } from './dim';
 import { highlight } from './highlight';
 import { drawRemotely, type FileLink, host, post, readClipboard, resolveLinks, resolveUrl, saveFile, uploadImage } from './host';
@@ -309,6 +309,9 @@ export async function createNoteEditor(
         e.preventDefault();
         e.stopPropagation();
         editor.crepe.editor.action(callCommand(exitTable.key));
+      } else if (!input && plain && e.key === 'Backspace' && headingBackspace(editor.view())) {
+        e.preventDefault();
+        e.stopPropagation();
       } else if (
         !input &&
         plain &&
