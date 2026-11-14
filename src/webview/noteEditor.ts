@@ -243,11 +243,28 @@ export async function createNoteEditor(
   livePreview(editor);
 
   root.addEventListener('focusin', () => (active = editor));
+  // A bracket typed right after a dead key (`^{`) is closed once the composition has been applied.
+  root.addEventListener('compositionend', (e) => {
+    const open = e.data.slice(-1);
+    if (PAIRS[open] && (e.target as Element).closest?.('.milkdown-latex-inline-edit .ProseMirror')) {
+      setTimeout(() => {
+        document.execCommand('delete');
+        if (!autoPair(open)) {
+          document.execCommand('insertText', false, open);
+        }
+      });
+    }
+  });
   // Crepe's formula tooltip stays open as long as the formula is selected: Escape, Enter, an arrow key
   // at the input's edge or a click outside it closes it, keeping what was typed.
   root.addEventListener(
     'keydown',
     (e) => {
+      // A key finishing a dead key (`^` on German keyboards) is part of a composition: its character
+      // arrives with `compositionend` and can't be prevented here (see below).
+      if (e.isComposing) {
+        return;
+      }
       const input = (e.target as Element).closest?.('.milkdown-latex-inline-edit .ProseMirror');
       const plain = !e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey;
       const caret = input && plain ? caretOffset(input) : undefined;
