@@ -3,8 +3,8 @@ import katex from 'katex';
 import '@milkdown/crepe/theme/common/style.css';
 import { imageBlockSchema } from '@milkdown/kit/component/image-block';
 import { commandsCtx, editorViewCtx, parserCtx, remarkPluginsCtx, remarkStringifyOptionsCtx } from '@milkdown/kit/core';
-import { clearTextInCurrentBlockCommand, inlineCodeSchema, listItemSchema } from '@milkdown/kit/preset/commonmark';
-import { exitTable } from '@milkdown/kit/preset/gfm';
+import { clearTextInCurrentBlockCommand, inlineCodeSchema } from '@milkdown/kit/preset/commonmark';
+import { exitTable, extendListItemSchemaForTask } from '@milkdown/kit/preset/gfm';
 import { toggleMark } from '@milkdown/kit/prose/commands';
 import { type EditorState, NodeSelection, Plugin, PluginKey, TextSelection } from '@milkdown/kit/prose/state';
 import { Decoration, DecorationSet, type EditorView } from '@milkdown/kit/prose/view';
@@ -18,7 +18,7 @@ import { highlight } from './highlight';
 import { drawRemotely, type FileLink, host, post, readClipboard, resolveLinks, resolveUrl, saveFile, uploadImage } from './host';
 import { htmlBlock, remarkHtmlBlocks } from './htmlBlock';
 import { createImageBlockView, extendImageBlockSchema, remarkHtmlImages } from './imageView';
-import { indentListItems, moveBlocksKeymap } from './moveBlocks';
+import { enterEmptyItem, indentListItems, moveBlocksKeymap } from './moveBlocks';
 import { insertListImage, listImages, listItemHandler, remarkListImages } from './listImages';
 import { evaluateLatex, formatResult } from './calc';
 import { renderMermaid } from './mermaid';
@@ -213,8 +213,9 @@ export async function createNoteEditor(
     ctx.update(remarkPluginsCtx, (prev) => [...prev, remarkHtmlImages, remarkListImages, remarkHtmlBlocks, remarkTableBreaks]);
     ctx.update(imageBlockSchema.key, extendImageBlockSchema);
     // Milkdown creates new list items as loose (`spread: true`), so an item that gets a sublist was
-    // saved with a blank line before it. Parsed items keep the spread of their Markdown.
-    ctx.update(listItemSchema.key, (prev) => (c) => {
+    // saved with a blank line before it. Parsed items keep the spread of their Markdown. The active
+    // `list_item` is GFM's task list version, a schema with its own key (commonmark's key has no effect).
+    ctx.update(extendListItemSchemaForTask.key, (prev) => (c) => {
       const base = prev(c);
       return { ...base, attrs: { ...base.attrs, spread: { default: false, validate: 'boolean' } } };
     });
@@ -312,7 +313,10 @@ export async function createNoteEditor(
         !input &&
         plain &&
         e.key === 'Enter' &&
-        (focusFormulaInput(editor.view(), false) || cellEnter(editor.view()) || cellBreak(editor.view()))
+        (focusFormulaInput(editor.view(), false) ||
+          cellEnter(editor.view()) ||
+          cellBreak(editor.view()) ||
+          enterEmptyItem(editor.view()))
       ) {
         // Enter on a formula selected with the arrow keys opens it for editing.
         e.preventDefault();

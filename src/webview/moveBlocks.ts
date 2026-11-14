@@ -1,4 +1,5 @@
 import { joinBackward } from '@milkdown/kit/prose/commands';
+import { liftListItem } from '@milkdown/kit/prose/schema-list';
 import { keymap } from '@milkdown/kit/prose/keymap';
 import { Fragment, type Node as ProseNode, type NodeRange } from '@milkdown/kit/prose/model';
 import { type Command, type EditorState, NodeSelection, Selection, TextSelection, type Transaction } from '@milkdown/kit/prose/state';
@@ -25,21 +26,25 @@ function swapWithSibling(tr: Transaction, range: NodeRange, direction: -1 | 1): 
 }
 
 // A list item flattened to one "line": its own content (without sublists) and its indentation depth.
-type Row = { item: ProseNode; list: ProseNode; own: ProseNode[]; depth: number; pos: number };
+// `tail`: blocks after its sublists, kept there (empty leftover paragraphs are dropped).
+type Row = { item: ProseNode; list: ProseNode; own: ProseNode[]; tail: ProseNode[]; depth: number; pos: number };
 
 function flatten(list: ProseNode, listPos: number, depth: number, rows: Row[]): void {
   list.forEach((item, offset) => {
     const pos = listPos + 1 + offset;
     const own: ProseNode[] = [];
+    const tail: ProseNode[] = [];
     const subs: [ProseNode, number][] = [];
     item.forEach((child, childOffset) => {
       if (isList(child)) {
         subs.push([child, pos + 1 + childOffset]);
-      } else {
+      } else if (!subs.length) {
         own.push(child);
+      } else if (child.type.name !== 'paragraph' || child.content.size > 0) {
+        tail.push(child);
       }
     });
-    rows.push({ item, list, own, depth, pos });
+    rows.push({ item, list, own, tail, depth, pos });
     subs.forEach(([sub, subPos]) => flatten(sub, subPos, depth + 1, rows));
   });
 }
@@ -56,6 +61,7 @@ function build(rows: Row[], start: number, depth: number): [ProseNode, number] {
       children.push(sublist);
       i = next;
     }
+    children.push(...row.tail);
     items.push(row.item.type.create(row.item.attrs, children));
   }
   const { list } = rows[start];
@@ -184,6 +190,35 @@ export function indentListItems(view: EditorView, outdent: boolean): boolean {
     view.dispatch(applySelection(tr, state, map));
   }
   return true;
+}
+
+// Enter in an empty list item: a nested one moves one level out (like Shift+Tab, following lines keep
+// their depth), a top-level one leaves the list. ProseMirror's splitListItem only outdents the last item
+// of a sublist; with items below it, Enter kept adding empty items or broke the list apart.
+export function enterEmptyItem(view: EditorView): boolean {
+  const { $from, empty } = view.state.selection;
+  const item = $from.node(-1);
+  if (
+    !empty ||
+    $from.parent.type.name !== 'paragraph' ||
+    $from.parent.content.size > 0 ||
+    item?.type.name !== 'list_item' ||
+    $from.index(-1) !== 0 ||
+    // An image-only item has an empty lead paragraph: not empty.
+    item.content.content.some((child, i) => i > 0 && !isList(child))
+  ) {
+    return false;
+  }
+  if ($from.depth >= 4 && $from.node(-3).type.name === 'list_item') {
+    const { state } = view;
+    const tr = state.tr;
+    const map = editListRows(tr, state, shiftRows(-1));
+    if (map) {
+      view.dispatch(applySelection(tr, state, map));
+    }
+    return true;
+  }
+  return liftListItem(item.type)(view.state, view.dispatch);
 }
 
 // Adjacent lists look like one (Markdown starts a new list when the bullet character changes, e.g.
