@@ -998,6 +998,63 @@ body[data-theme='dark'] .milkdown .ProseMirror[data-format~='inlineCode'] {
   width: max(100%, min(calc(100cqw - 80px), 1600px));
 }
 
+/* Resized (inline width): never wider than that space. */
+.milkdown .ProseMirror .mdlive-plot.sized {
+  box-sizing: border-box;
+  max-width: 100%;
+}
+
+#editor .milkdown .ProseMirror > .mdlive-plot.sized {
+  max-width: min(calc(100cqw - 80px), 1600px);
+}
+
+/* Corner handles and size label, as on images (imageView.ts). */
+.milkdown .ProseMirror .mdlive-plot {
+  position: relative;
+}
+
+.milkdown .mdlive-plot-resize {
+  position: absolute;
+  z-index: 2;
+  width: 10px;
+  height: 10px;
+  box-sizing: border-box;
+  background: var(--vscode-editor-background);
+  border: 1px solid var(--vscode-focusBorder, var(--vscode-textLink-foreground));
+  display: none;
+  touch-action: none;
+}
+
+.milkdown .mdlive-plot:hover > .mdlive-plot-resize,
+.milkdown .mdlive-plot.ProseMirror-selectednode > .mdlive-plot-resize,
+.milkdown .mdlive-plot.resizing > .mdlive-plot-resize {
+  display: block;
+}
+
+.milkdown .mdlive-plot-resize.nw { left: -5px; top: -5px; cursor: nwse-resize; }
+.milkdown .mdlive-plot-resize.ne { right: -5px; top: -5px; cursor: nesw-resize; }
+.milkdown .mdlive-plot-resize.sw { left: -5px; bottom: -5px; cursor: nesw-resize; }
+.milkdown .mdlive-plot-resize.se { right: -5px; bottom: -5px; cursor: nwse-resize; }
+
+.milkdown .mdlive-plot-size {
+  position: absolute;
+  z-index: 2;
+  right: 8px;
+  bottom: 8px;
+  display: none;
+  padding: 2px 6px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.65);
+  color: #fff;
+  font-size: 11px;
+  line-height: 1.4;
+  pointer-events: none;
+}
+
+.milkdown .mdlive-plot.resizing > .mdlive-plot-size {
+  display: block;
+}
+
 @container (min-width: 640px) {
   .milkdown .mdlive-plot-body {
     display: grid;
