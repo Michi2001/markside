@@ -1004,7 +1004,9 @@ body[data-theme='dark'] .milkdown .ProseMirror[data-format~='inlineCode'] {
   max-width: 100%;
 }
 
-#editor .milkdown .ProseMirror > .mdlive-plot.sized {
+/* In a note a resized plot may reach past the text column, also inside list items (capped while
+   dragging, maxWidth in plot.ts). */
+#editor .milkdown .ProseMirror .mdlive-plot.sized {
   max-width: min(calc(100cqw - 80px), 1600px);
 }
 

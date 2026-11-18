@@ -44,7 +44,7 @@ const IGNORED = new Set(['left', 'right', 'big', 'Big', 'bigg', 'Bigg', ',', ';'
 const UNICODE: Record<string, string> = { '·': '*', '×': '*', '−': '-', '÷': '/', π: '\\pi' };
 const OPEN: Record<string, string> = { '(': ')', '[': ']', '{': '}' };
 
-// `a_{1}` and `a_1` are the same variable; written back as `a_1`, longer subscripts in braces.
+// `a_{1}` and `a_1` are the same variable (subscripts may hold `,` and `.`: `v_{1,0}`, spaces dropped); written back as `a_1`, longer subscripts in braces.
 export function canonicalName(base: string, sub?: string): string {
   if (sub === undefined) {
     return base;
@@ -59,12 +59,12 @@ function tokenize(src: string, words: string[] = []): string[] {
   let i = 0;
   // An optional subscript after a variable: `_1`, `_{12}`.
   const subscript = (): string | undefined => {
-    const match = /^_(?:\{\s*([\w]+)\s*\}|(\w))/.exec(src.slice(i));
+    const match = /^_(?:\{([\w\s,.]+)\}|(\w))/.exec(src.slice(i));
     if (!match) {
       return undefined;
     }
     i += match[0].length;
-    return match[1] ?? match[2];
+    return match[1]?.replace(/\s+/g, '') ?? match[2];
   };
   while (i < src.length) {
     const c = src[i];

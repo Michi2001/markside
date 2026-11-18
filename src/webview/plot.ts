@@ -37,7 +37,7 @@ type Model = {
 type Box = { x0: number; x1: number; y0: number; y1: number };
 
 // A single letter, a Greek letter or a longer name (`SigMult`, also as `\operatorname{SigMult}`).
-const NAME = String.raw`(?:\\(?:operatorname|mathrm)\{[a-zA-Z]+\}|\\[a-zA-Z]+|[a-zA-Z]+)(?:_(?:\{\s*\w+\s*\}|\w))?`;
+const NAME = String.raw`(?:\\(?:operatorname|mathrm)\{[a-zA-Z]+\}|\\[a-zA-Z]+|[a-zA-Z]+)(?:_(?:\{[\w\s,.]+\}|\w))?`;
 const NUM = String.raw`[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?`;
 const RANGE = new RegExp(String.raw`^([xy])\s*=\s*\[\s*(${NUM})\s*,\s*(${NUM})\s*\]$`);
 const FUNCTION = new RegExp(String.raw`^(${NAME})\s*\(\s*([a-zA-Z])\s*\)\s*=(.*)$`);
@@ -56,8 +56,8 @@ const MIN_WIDTH = 280;
 
 function normalizeName(raw: string): string {
   const plain = raw.replace(/^\\(?:operatorname|mathrm)\{([a-zA-Z]+)\}/, '$1');
-  const [, base, sub1, sub2] = /^(\\?[a-zA-Z]+)(?:_(?:\{\s*(\w+)\s*\}|(\w)))?$/.exec(plain)!;
-  return canonicalName(base, sub1 ?? sub2);
+  const [, base, sub1, sub2] = /^(\\?[a-zA-Z]+)(?:_(?:\{([\w\s,.]+)\}|(\w)))?$/.exec(plain)!;
+  return canonicalName(base, sub1?.replace(/\s+/g, '') ?? sub2);
 }
 
 function parsePlot(source: string): Model {
@@ -399,6 +399,7 @@ class PlotView implements NodeView {
   private written?: { source: string; rebuild: boolean };
   private resize = new ResizeObserver(() => this.draw());
   private sizeLabel = document.createElement('div');
+  private fitY = false;
 
   constructor(
     private node: ProseNode,
@@ -444,6 +445,16 @@ class PlotView implements NodeView {
       handle.addEventListener('dblclick', () => this.setWidth(0));
     }
     this.applyWidth();
+    // Double-click on the graph or the frame selects the plot as a whole (like an image); the list
+    // keeps its own clicks (editing a row, toggling a curve).
+    this.dom.addEventListener('dblclick', (e) => {
+      const pos = this.getPos();
+      if (pos !== undefined && !(e.target as Element).closest('.mdlive-plot-info, .mdlive-plot-tools, .mdlive-plot-resize, textarea')) {
+        e.preventDefault();
+        this.view.focus();
+        this.view.dispatch(this.view.state.tr.setSelection(NodeSelection.create(this.view.state.doc, pos)));
+      }
+    });
     this.apply(node.attrs.value, true);
     this.listen();
     this.resize.observe(this.stage);
@@ -551,8 +562,9 @@ class PlotView implements NodeView {
   }
 
   // Without a y range the view fits the curves (2nd to 98th percentile, so poles don't flatten them).
-  private fit(fns: (((x: number) => number) | undefined)[], width: number, height: number): Box {
-    const [x0, x1] = this.model.x ?? [-10, 10];
+  // `xRange`: keep these x bounds and fit only y (slider moves).
+  private fit(fns: (((x: number) => number) | undefined)[], width: number, height: number, xRange?: [number, number]): Box {
+    const [x0, x1] = xRange ?? this.model.x ?? [-10, 10];
     if (this.model.y) {
       return { x0, x1, y0: this.model.y[0], y1: this.model.y[1] };
     }
@@ -596,6 +608,11 @@ class PlotView implements NodeView {
       this.canvas.style.height = `${height}px`;
     }
     const fns = this.functions();
+    // While a slider moves, y follows the curves so they stay visible; x stays as the user left it.
+    if (this.fitY && this.box) {
+      this.box = this.fit(fns, width, height, [this.box.x0, this.box.x1]);
+    }
+    this.fitY = false;
     this.box ??= this.fit(fns, width, height);
     const box = this.box;
     const ctx = this.canvas.getContext('2d')!;
@@ -1075,6 +1092,7 @@ class PlotView implements NodeView {
     range.addEventListener('input', () => {
       slider().value = Number(range.value);
       this.renderMath(line, '');
+      this.fitY = true;
       this.draw();
     });
     range.addEventListener('change', () => this.writeSlider(line));
@@ -1187,12 +1205,16 @@ class PlotView implements NodeView {
     this.dom.classList.toggle('sized', width > 0);
   }
 
-  // The widest the plot may get: a top-level plot in a note up to the window (see style.css), else
-  // its parent's width.
+  // The widest the plot may get, from its left edge: in a note up to the window's right margin (also
+  // inside list items, past the text column), elsewhere (PDF cards) up to the editor's content edge.
   private maxWidth(): number {
+    const left = this.dom.getBoundingClientRect().left;
     const editor = this.dom.closest('#editor');
-    const topLevel = this.dom.parentElement?.classList.contains('ProseMirror');
-    return editor && topLevel ? Math.min(editor.clientWidth - 80, 1600) : this.dom.parentElement!.clientWidth;
+    if (editor) {
+      return Math.min(editor.getBoundingClientRect().right - 40 - left, 1600);
+    }
+    const root = this.dom.closest('.ProseMirror')!;
+    return root.getBoundingClientRect().right - parseFloat(getComputedStyle(root).paddingRight) - left;
   }
 
   private startResize(e: PointerEvent, direction: number): void {
