@@ -15,9 +15,10 @@ import { isDark } from './mermaid';
 //   k = 2a                 a constant computed from others
 //   x = [-10, 10]          the visible range (`y = [..]` too; without it y fits the curves)
 //   % comment
+// A width set by dragging the corners goes into the fence's info string: ```plot width=720.
 // Dragging a slider redraws live and writes the value into the block on release.
 
-type MdNode = { type: string; lang?: string | null; value?: string; children?: MdNode[] };
+type MdNode = { type: string; lang?: string | null; meta?: string | null; value?: string; children?: MdNode[] };
 
 type Curve = { line: number; text: string; name?: string; param: string; compiled?: Compiled; hidden: boolean };
 type Slider = { line: number; name: string; value: number; min: number; max: number; step?: number };
@@ -51,6 +52,7 @@ const COLORS = {
 // Curves are sampled twice per CSS pixel.
 const SAMPLES_PER_PX = 2;
 const HOVER_PX = 20;
+const MIN_WIDTH = 280;
 
 function normalizeName(raw: string): string {
   const plain = raw.replace(/^\\(?:operatorname|mathrm)\{([a-zA-Z]+)\}/, '$1');
@@ -255,7 +257,7 @@ function moveLine(lines: string[], from: number, before: number): { source: stri
 function convertPlots(node: MdNode): void {
   node.children = node.children?.map((child) => {
     convertPlots(child);
-    return child.type === 'code' && child.lang?.toLowerCase() === 'plot' ? { type: 'plot-block', value: child.value } : child;
+    return child.type === 'code' && child.lang?.toLowerCase() === 'plot' ? { type: 'plot-block', value: child.value, meta: child.meta } : child;
   });
 }
 
@@ -267,24 +269,26 @@ export const remarkPlots: RemarkPlugin = {
 const plotSchema = $nodeSchema('plot-block', () => ({
   group: 'block',
   atom: true,
-  attrs: { value: { default: '', validate: 'string' } },
+  // width: px set by resizing, 0 = automatic.
+  attrs: { value: { default: '', validate: 'string' }, width: { default: 0, validate: 'number' } },
   parseDOM: [
     {
       tag: 'div[data-type="plot-block"]',
-      getAttrs: (dom) => ({ value: (dom as HTMLElement).dataset.value ?? '' }),
+      getAttrs: (dom) => ({ value: (dom as HTMLElement).dataset.value ?? '', width: Number((dom as HTMLElement).dataset.width ?? 0) }),
     },
   ],
-  toDOM: (node) => ['div', { 'data-type': 'plot-block', 'data-value': node.attrs.value }],
+  toDOM: (node) => ['div', { 'data-type': 'plot-block', 'data-value': node.attrs.value, 'data-width': String(node.attrs.width) }],
   parseMarkdown: {
     match: ({ type }) => type === 'plot-block',
     runner: (state, node, type) => {
-      state.addNode(type, { value: node.value as string });
+      const width = Number(/(?:^|\s)width=(\d+)/.exec((node.meta as string | undefined) ?? '')?.[1] ?? 0);
+      state.addNode(type, { value: node.value as string, width });
     },
   },
   toMarkdown: {
     match: (node) => node.type.name === 'plot-block',
     runner: (state, node) => {
-      state.addNode('code', undefined, node.attrs.value, { lang: 'plot' });
+      state.addNode('code', undefined, node.attrs.value, { lang: 'plot', ...(node.attrs.width ? { meta: `width=${node.attrs.width}` } : {}) });
     },
   },
 }));
@@ -383,6 +387,7 @@ class PlotView implements NodeView {
   // The source this view wrote itself (slider released), so `update` doesn't rebuild the sliders.
   private written?: { source: string; rebuild: boolean };
   private resize = new ResizeObserver(() => this.draw());
+  private sizeLabel = document.createElement('div');
 
   constructor(
     private node: ProseNode,
@@ -416,6 +421,18 @@ class PlotView implements NodeView {
     const body = this.dom.appendChild(document.createElement('div'));
     body.className = 'mdlive-plot-body';
     body.append(this.stage, this.info);
+    // Corner handles like images: they set the width; the list moves beside or below the graph by
+    // the container query on the plot's own width.
+    this.sizeLabel.className = 'mdlive-plot-size';
+    this.dom.append(this.sizeLabel);
+    for (const corner of ['nw', 'ne', 'sw', 'se'] as const) {
+      const handle = this.dom.appendChild(document.createElement('div'));
+      handle.className = `mdlive-plot-resize ${corner}`;
+      handle.title = 'Drag to resize, double-click for the automatic width';
+      handle.addEventListener('pointerdown', (e) => this.startResize(e, corner.endsWith('w') ? -1 : 1));
+      handle.addEventListener('dblclick', () => this.setWidth(0));
+    }
+    this.applyWidth();
     this.apply(node.attrs.value, true);
     this.listen();
     this.resize.observe(this.stage);
@@ -940,6 +957,11 @@ class PlotView implements NodeView {
     }
     const next = lines.join('\n').replace(/\n+$/, '');
     if (next !== source.replace(/\n+$/, '')) {
+      // A new or changed curve (anything but a slider): fit the view to all curves again, like ⟲.
+      if (value && !parsePlot(value).sliders.length) {
+        this.userBox = false;
+        this.box = undefined;
+      }
       this.focusLine = target;
       this.write(next, true);
     } else {
@@ -1083,7 +1105,7 @@ class PlotView implements NodeView {
       return;
     }
     this.written = { source, rebuild };
-    this.view.dispatch(this.view.state.tr.setNodeMarkup(pos, undefined, { value: source }));
+    this.view.dispatch(this.view.state.tr.setNodeAttribute(pos, 'value', source));
   }
 
   // The whole source as text (✎).
@@ -1134,7 +1156,7 @@ class PlotView implements NodeView {
     if (!value.trim()) {
       tr.delete(pos, pos + this.node.nodeSize);
     } else if (value !== this.node.attrs.value) {
-      tr.setNodeMarkup(pos, undefined, { value });
+      tr.setNodeAttribute(pos, 'value', value);
     }
     if (keyboard) {
       tr.setSelection(TextSelection.near(tr.doc.resolve(tr.mapping.map(pos + this.node.nodeSize))));
@@ -1148,13 +1170,71 @@ class PlotView implements NodeView {
     }
   }
 
+  private applyWidth(): void {
+    const width = this.node.attrs.width as number;
+    this.dom.style.width = width > 0 ? `${width}px` : '';
+    this.dom.classList.toggle('sized', width > 0);
+  }
+
+  // The widest the plot may get: a top-level plot in a note up to the window (see style.css), else
+  // its parent's width.
+  private maxWidth(): number {
+    const editor = this.dom.closest('#editor');
+    const topLevel = this.dom.parentElement?.classList.contains('ProseMirror');
+    return editor && topLevel ? Math.min(editor.clientWidth - 80, 1600) : this.dom.parentElement!.clientWidth;
+  }
+
+  private startResize(e: PointerEvent, direction: number): void {
+    if (e.button !== 0) {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    const handle = e.currentTarget as HTMLElement;
+    handle.setPointerCapture(e.pointerId);
+    const startX = e.clientX;
+    const startWidth = this.dom.getBoundingClientRect().width;
+    const maxWidth = this.maxWidth();
+    let width = Math.round(startWidth);
+    this.dom.classList.add('resizing');
+    this.sizeLabel.textContent = `${width} px`;
+    const move = (ev: PointerEvent) => {
+      width = Math.round(Math.min(maxWidth, Math.max(MIN_WIDTH, startWidth + direction * (ev.clientX - startX))));
+      this.dom.style.width = `${width}px`;
+      this.sizeLabel.textContent = `${width} px`;
+    };
+    const end = () => {
+      handle.removeEventListener('pointermove', move);
+      this.dom.classList.remove('resizing');
+      if (width !== Math.round(startWidth)) {
+        this.setWidth(width);
+      } else {
+        this.applyWidth();
+      }
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', end, { once: true });
+    handle.addEventListener('pointercancel', end, { once: true });
+  }
+
+  private setWidth(width: number): void {
+    const pos = this.getPos();
+    if (pos !== undefined && width !== this.node.attrs.width) {
+      this.view.dispatch(this.view.state.tr.setNodeAttribute(pos, 'width', width));
+    }
+  }
+
   update(node: ProseNode): boolean {
     if (node.type !== this.node.type) {
       return false;
     }
     const value = node.attrs.value as string;
     const changed = value !== this.node.attrs.value;
+    const resized = node.attrs.width !== this.node.attrs.width;
     this.node = node;
+    if (resized) {
+      this.applyWidth();
+    }
     if (changed && !this.area) {
       const own = this.written?.source === value;
       this.apply(value, !own || this.written!.rebuild);
@@ -1164,7 +1244,7 @@ class PlotView implements NodeView {
   }
 
   stopEvent(e: Event): boolean {
-    return !!(e.target as Element).closest?.('canvas, input, textarea, button, .mdlive-plot-info');
+    return !!(e.target as Element).closest?.('canvas, input, textarea, button, .mdlive-plot-info, .mdlive-plot-resize');
   }
 
   // ProseMirror's default makes a selected node draggable, so dragging a slider moved the whole block.
