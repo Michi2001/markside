@@ -67,6 +67,8 @@ body[data-theme='dark'] {
 /* Room below the last line (notes only), so new text is written in the middle of the window. */
 #editor {
   padding-bottom: 50vh;
+  /* Lets wide blocks (plots) size themselves to the window via cqw. */
+  container-type: inline-size;
 }
 
 .milkdown {
@@ -964,4 +966,378 @@ body[data-theme='dark'] .milkdown .ProseMirror[data-format~='inlineCode'] {
 
 .milkdown:not(:focus-within) .mdlive-mode {
   display: none;
+}
+
+/* Plots (plot.ts): canvas with zoom/edit buttons on hover, legend, sliders. */
+.milkdown .ProseMirror .mdlive-plot {
+  margin: 0.75em 0;
+  padding: 8px;
+  border: 1px solid color-mix(in srgb, var(--crepe-color-outline) 40%, transparent);
+  border-radius: 8px;
+  white-space: normal;
+}
+
+.milkdown .ProseMirror .mdlive-plot.ProseMirror-selectednode {
+  outline: 1px solid var(--vscode-focusBorder);
+}
+
+.milkdown .mdlive-plot-stage {
+  position: relative;
+}
+
+/* The plot's own width decides: wide enough, the expression list sits left of the graph (like
+   Desmos), otherwise below it. */
+.milkdown .ProseMirror .mdlive-plot {
+  container-type: inline-size;
+}
+
+/* A top-level plot in a note breaks out of the 960px text column and uses the window's width (with
+   the column's 40px margin on both sides). */
+#editor .milkdown .ProseMirror > .mdlive-plot {
+  box-sizing: border-box;
+  width: max(100%, min(calc(100cqw - 80px), 1600px));
+}
+
+@container (min-width: 640px) {
+  .milkdown .mdlive-plot-body {
+    display: grid;
+    grid-template-columns: clamp(220px, 32%, 340px) 1fr;
+    grid-template-areas: 'list graph';
+    gap: 10px;
+    align-items: start;
+  }
+
+  .milkdown .mdlive-plot-body > .mdlive-plot-stage {
+    grid-area: graph;
+  }
+
+  .milkdown .mdlive-plot-body > .mdlive-plot-info {
+    grid-area: list;
+    margin-top: 0;
+  }
+}
+
+.milkdown .mdlive-plot canvas {
+  display: block;
+  width: 100%;
+  cursor: grab;
+  touch-action: none;
+  color: var(--crepe-color-on-background);
+  background: var(--crepe-color-background);
+  font-family: var(--vscode-font-family, sans-serif);
+}
+
+.milkdown .mdlive-plot canvas:active {
+  cursor: grabbing;
+}
+
+.milkdown .mdlive-plot-tools {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.milkdown .mdlive-plot:hover .mdlive-plot-tools {
+  opacity: 1;
+}
+
+.milkdown .mdlive-plot button {
+  font: inherit;
+  font-size: 13px;
+  color: var(--crepe-color-on-background);
+  background: var(--vscode-editorWidget-background);
+  border: 1px solid color-mix(in srgb, var(--crepe-color-outline) 50%, transparent);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.milkdown .mdlive-plot-tools button {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+}
+
+.milkdown .mdlive-plot button:hover {
+  background: var(--crepe-color-hover);
+}
+
+.milkdown .mdlive-plot-info {
+  margin-top: 6px;
+  border-top: 1px solid var(--mdlive-plot-line);
+}
+
+.milkdown .mdlive-plot {
+  --mdlive-plot-line: color-mix(in srgb, var(--crepe-color-outline) 25%, transparent);
+}
+
+/* Desmos-like expression list: color dot in the gutter, rendered math, × on hover. */
+.milkdown .mdlive-plot-row {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  border-bottom: 1px solid var(--mdlive-plot-line);
+}
+
+.milkdown .mdlive-plot-row.editing,
+.milkdown .mdlive-plot-new:focus-within {
+  background: color-mix(in srgb, var(--crepe-color-primary) 5%, transparent);
+  box-shadow: inset 3px 0 0 var(--crepe-color-primary);
+}
+
+.milkdown .mdlive-plot-gutter {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  box-sizing: border-box;
+  width: 38px;
+  padding-right: 8px;
+}
+
+.milkdown .mdlive-plot-handle {
+  position: relative;
+  cursor: grab;
+}
+
+.milkdown .mdlive-plot-row:hover .mdlive-plot-handle::before {
+  content: '⠿';
+  position: absolute;
+  left: 4px;
+  font-size: 12px;
+  color: var(--crepe-color-on-surface-variant);
+  opacity: 0.6;
+}
+
+.milkdown .mdlive-plot-info.sorting .mdlive-plot-row {
+  transition: transform 0.15s ease;
+}
+
+.milkdown .mdlive-plot-info.sorting .mdlive-plot-row.dragging {
+  z-index: 1;
+  transition: none;
+  cursor: grabbing;
+  background: var(--crepe-color-background);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+  opacity: 0.95;
+}
+
+.milkdown .mdlive-plot-dot {
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--dot);
+  border-radius: 50%;
+  background: var(--dot);
+  transition: background 0.15s;
+}
+
+/* Hidden curve: an empty ring, the row's formula muted. */
+.milkdown .mdlive-plot-dot.hidden {
+  background: transparent;
+}
+
+.milkdown .mdlive-plot-hidden .mdlive-plot-math {
+  opacity: 0.45;
+}
+
+.milkdown .mdlive-plot-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px 28px 6px 4px;
+}
+
+/* KaTeX's fractions overflow by a pixel or two: no vertical scrollbar. */
+.milkdown .mdlive-plot-math {
+  min-height: 1.4em;
+  padding: 2px 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  cursor: text;
+}
+
+.milkdown .mdlive-plot-comment {
+  font-size: 0.85em;
+  color: var(--crepe-color-on-surface-variant);
+}
+
+.milkdown .mdlive-plot-input {
+  display: none;
+  min-height: 1.4em;
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 0.85em;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-all;
+  outline: none;
+  /* Crepe's virtual cursor hides the native caret in the whole editor. */
+  caret-color: var(--crepe-color-primary);
+}
+
+.milkdown .mdlive-plot-row.editing .mdlive-plot-input,
+.milkdown .mdlive-plot-new .mdlive-plot-input {
+  display: block;
+}
+
+/* The new row is only a faint + in the gutter (where the dots are) until it is focused; then the
+   placeholder shows what can be typed. */
+.milkdown .mdlive-plot-new .mdlive-plot-gutter {
+  cursor: text;
+}
+
+.milkdown .mdlive-plot-new .mdlive-plot-gutter::before {
+  content: '+';
+  width: 12px;
+  text-align: center;
+  font-size: 15px;
+  color: var(--crepe-color-on-surface-variant);
+  opacity: 0.4;
+}
+
+.milkdown .mdlive-plot-new:hover .mdlive-plot-gutter::before,
+.milkdown .mdlive-plot-new:focus-within .mdlive-plot-gutter::before {
+  opacity: 0.8;
+}
+
+.milkdown .mdlive-plot-input:focus:empty::before {
+  content: attr(data-placeholder);
+  color: var(--crepe-color-on-surface-variant);
+  opacity: 0.5;
+}
+
+.milkdown .mdlive-plot-new .mdlive-plot-math:empty {
+  display: none;
+}
+
+.milkdown .mdlive-plot-delete {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  width: 20px;
+  height: 20px;
+  margin-top: -10px;
+  padding: 0;
+  font-size: 16px !important;
+  line-height: 1;
+  color: var(--crepe-color-on-surface-variant) !important;
+  border: none !important;
+  background: none !important;
+  opacity: 0;
+}
+
+.milkdown .mdlive-plot-row:hover .mdlive-plot-delete {
+  opacity: 0.7;
+}
+
+.milkdown .mdlive-plot-delete:hover {
+  opacity: 1 !important;
+}
+
+.milkdown .mdlive-plot-error {
+  font-size: 0.8em;
+  color: var(--crepe-color-error);
+}
+
+/* Slider: the bounds are plain numbers until hovered/focused, a thin track with a round thumb. */
+.milkdown .mdlive-plot-slider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.milkdown .mdlive-plot-bound {
+  box-sizing: border-box;
+  width: 3.2em;
+  padding: 0 2px;
+  font: inherit;
+  font-size: 0.75em;
+  text-align: center;
+  color: var(--crepe-color-on-surface-variant);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  outline: none;
+  caret-color: var(--crepe-color-primary);
+}
+
+.milkdown .mdlive-plot-bound:hover {
+  border-color: var(--mdlive-plot-line);
+}
+
+.milkdown .mdlive-plot-bound:focus {
+  color: var(--crepe-color-on-background);
+  border-color: var(--crepe-color-primary);
+}
+
+.milkdown .mdlive-plot-range {
+  flex: 1;
+  min-width: 60px;
+  height: 16px;
+  margin: 0;
+  background: transparent;
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+}
+
+.milkdown .mdlive-plot-range::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--crepe-color-outline) 35%, transparent);
+}
+
+.milkdown .mdlive-plot-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5.5px;
+  border-radius: 50%;
+  background: var(--crepe-color-primary);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--crepe-color-primary) 18%, transparent);
+  transition: box-shadow 0.1s;
+}
+
+.milkdown .mdlive-plot-range:hover::-webkit-slider-thumb,
+.milkdown .mdlive-plot-range:active::-webkit-slider-thumb {
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--crepe-color-primary) 25%, transparent);
+}
+
+.milkdown .mdlive-plot-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.8em;
+  color: var(--crepe-color-on-surface-variant);
+}
+
+.milkdown .mdlive-plot-add button {
+  padding: 0 8px;
+  font-size: 1em;
+  border-radius: 10px;
+}
+
+.milkdown .mdlive-plot-source {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 6px;
+  padding: 0.5em;
+  resize: vertical;
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 0.85em;
+  color: var(--crepe-color-on-background);
+  background: var(--crepe-color-background);
+  border: 1px solid var(--crepe-color-primary);
+  border-radius: 4px;
+  outline: none;
+  caret-color: var(--crepe-color-primary);
 }

@@ -7,7 +7,7 @@
 // KaTeX reports are underlined red. `(`/`[` only count when they pair up, intervals like `[0, 1)` are
 // fine in math.
 
-const INPUT = '.milkdown-latex-inline-edit .ProseMirror';
+const INPUT = '.milkdown-latex-inline-edit .ProseMirror, .mdlive-plot-input';
 const VISIBLE_INPUT = '.milkdown-latex-inline-edit[data-show="true"] .ProseMirror';
 const NAMES = ['structure', 'symbol', 'number', 'operator', 'text', 'syntax', 'group', 'group-bracket', 'error'];
 const PRIORITY: Record<string, number> = { group: 0, text: 2, 'group-bracket': 3, error: 4 };

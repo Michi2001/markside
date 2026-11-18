@@ -21,8 +21,10 @@ import { htmlBlock, remarkHtmlBlocks } from './htmlBlock';
 import { createImageBlockView, extendImageBlockSchema, remarkHtmlImages } from './imageView';
 import { enterEmptyItem, indentListItems, moveBlocksKeymap } from './moveBlocks';
 import { insertListImage, listImages, listItemHandler, remarkListImages } from './listImages';
+import { PAIRS, autoPair } from './autoPair';
 import { evaluateLatex, formatResult } from './calc';
 import { renderMermaid } from './mermaid';
+import { insertPlot, plot, plotAtCursor, remarkPlots } from './plot';
 import { installTexHighlight, refreshTexHighlight, setTexError } from './texHighlight';
 import { breakHandler, cellBreak, cellEnter, inCell, remarkTableBreaks, tableBullets } from './tableLines';
 import './style.css';
@@ -91,6 +93,9 @@ export function setActiveEditor(editor: NoteEditor | undefined): void {
 
 const PEN_ICON =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l1-4L16 5l3 3L8 19z"/><path d="M14 7l3 3"/></svg>';
+
+const PLOT_ICON =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v16h16"/><path d="M6 16c3-9 6-9 8-4s4 4 6-3"/></svg>';
 
 function imageFiles(data: DataTransfer | null): File[] {
   return Array.from(data?.files ?? []).filter((f) => f.type.startsWith('image/'));
@@ -178,6 +183,14 @@ export async function createNoteEditor(
               editDrawing(editor);
             },
           });
+          builder.getGroup('advanced').addItem('plot', {
+            label: 'Plot',
+            icon: PLOT_ICON,
+            onRun: (ctx) => {
+              ctx.get(commandsCtx).call(clearTextInCurrentBlockCommand.key);
+              insertPlot(ctx.get(editorViewCtx), '');
+            },
+          });
         },
       },
     },
@@ -211,7 +224,7 @@ export async function createNoteEditor(
   };
   crepe.editor.config((ctx) => {
     ctx.update(remarkStringifyOptionsCtx, (prev) => ({ ...prev, bullet: '-' as const, handlers: { ...prev.handlers, listItem: listItemHandler, break: breakHandler } }));
-    ctx.update(remarkPluginsCtx, (prev) => [...prev, remarkHtmlImages, remarkListImages, remarkHtmlBlocks, remarkTableBreaks]);
+    ctx.update(remarkPluginsCtx, (prev) => [...prev, remarkHtmlImages, remarkListImages, remarkHtmlBlocks, remarkTableBreaks, remarkPlots]);
     ctx.update(imageBlockSchema.key, extendImageBlockSchema);
     // Milkdown creates new list items as loose (`spread: true`), so an item that gets a sublist was
     // saved with a blank line before it. Parsed items keep the spread of their Markdown. The active
@@ -230,7 +243,7 @@ export async function createNoteEditor(
       onChange(markdown);
     });
   });
-  crepe.editor.use(moveBlocksKeymap).use(listImages).use(highlight).use(dim).use(htmlBlock).use(aiAnnotations).use(brokenLinks).use(codeMode).use(formatMode).use(formulaFocus).use(tableBullets);
+  crepe.editor.use(moveBlocksKeymap).use(listImages).use(highlight).use(dim).use(htmlBlock).use(plot).use(aiAnnotations).use(brokenLinks).use(codeMode).use(formatMode).use(formulaFocus).use(tableBullets);
   configure?.(crepe);
   await crepe.create();
   const view = editor.view();
@@ -248,7 +261,7 @@ export async function createNoteEditor(
   // A bracket typed right after a dead key (`^{`) is closed once the composition has been applied.
   root.addEventListener('compositionend', (e) => {
     const open = e.data.slice(-1);
-    if (PAIRS[open] && (e.target as Element).closest?.('.milkdown-latex-inline-edit .ProseMirror')) {
+    if (PAIRS[open] && (e.target as Element).closest?.('.milkdown-latex-inline-edit .ProseMirror, .mdlive-plot-input')) {
       setTimeout(() => {
         document.execCommand('delete');
         if (!autoPair(open)) {
@@ -264,7 +277,7 @@ export async function createNoteEditor(
     (e) => {
       // A key finishing a dead key (`^` on German keyboards) is part of a composition: its character
       // arrives with `compositionend` and can't be prevented here (see below).
-      if (e.isComposing) {
+      if (e.isComposing || inPlot(e)) {
         return;
       }
       const input = (e.target as Element).closest?.('.milkdown-latex-inline-edit .ProseMirror');
@@ -342,6 +355,9 @@ export async function createNoteEditor(
   root.addEventListener(
     'paste',
     (e) => {
+      if (inPlot(e)) {
+        return;
+      }
       const files = imageFiles(e.clipboardData);
       if (files.length > 0) {
         e.preventDefault();
@@ -387,6 +403,11 @@ export async function createNoteEditor(
   return editor;
 }
 
+// Keys and pastes in a plot's inputs (source, slider values) are plain text editing.
+function inPlot(e: Event): boolean {
+  return !!(e.target as Element).closest?.('.mdlive-plot');
+}
+
 // Inserts links titled after their files, separated by spaces; a selection becomes the (single) link's text.
 function insertLinks(view: EditorView, links: FileLink[]): void {
   const { schema, selection } = view.state;
@@ -426,54 +447,6 @@ function closeFormula(editor: NoteEditor, focus: boolean, before = false): boole
     view.focus();
   }
   return true;
-}
-
-const PAIRS: Record<string, string> = { '(': ')', '[': ']', '{': '}' };
-// Commands taking two arguments: `{` after them inserts both groups.
-const TWO_ARGS = /\\(?:[dtc]?frac|[dt]?binom|overset|underset|stackrel)$/;
-
-// Code-editor-style brackets in the formula input (a bare ProseMirror view without such a plugin):
-// an opening bracket also inserts its closing one (`\{` → `\{\}`) or wraps the selection, typing a
-// closing bracket in front of the same one steps over it, Backspace inside an empty pair deletes both.
-// Edits go through execCommand so ProseMirror picks them up from the DOM. Returns true if handled.
-function autoPair(key: string): boolean {
-  const sel = window.getSelection();
-  if (!sel?.focusNode) {
-    return false;
-  }
-  const text = sel.focusNode.nodeType === Node.TEXT_NODE ? (sel.focusNode.textContent ?? '') : '';
-  const before = text[sel.focusOffset - 1];
-  const after = text[sel.focusOffset];
-  if (!sel.isCollapsed) {
-    if (!PAIRS[key]) {
-      return false;
-    }
-    document.execCommand('insertText', false, key + sel.toString() + PAIRS[key]);
-    return true;
-  }
-  if (PAIRS[key] && (after === undefined || ' )]}'.includes(after))) {
-    const twoArgs = key === '{' && TWO_ARGS.test(text.slice(0, sel.focusOffset));
-    const close = before === '\\' && key === '{' ? '\\}' : twoArgs ? '}{}' : PAIRS[key];
-    document.execCommand('insertText', false, key + close);
-    for (let i = 0; i < close.length; i++) {
-      sel.modify('move', 'backward', 'character');
-    }
-    return true;
-  }
-  if (Object.values(PAIRS).includes(key) && after === key) {
-    // `}` at the end of `\frac`'s numerator steps on into the denominator.
-    const steps = key === '}' && text[sel.focusOffset + 1] === '{' ? 2 : 1;
-    for (let i = 0; i < steps; i++) {
-      sel.modify('move', 'forward', 'character');
-    }
-    return true;
-  }
-  if (key === 'Backspace' && before && PAIRS[before] === after) {
-    document.execCommand('forwardDelete');
-    document.execCommand('delete');
-    return true;
-  }
-  return false;
 }
 
 // `=` typed at the end of a formula input whose last part (after the previous `=`/`\approx`) is plain
@@ -961,7 +934,7 @@ export function installShortcuts(ignore: (e: KeyboardEvent) => boolean): void {
     'keydown',
     (e) => {
       const editor = active;
-      if (isDrawingOpen() || !editor || ignore(e)) {
+      if (isDrawingOpen() || !editor || ignore(e) || inPlot(e)) {
         return;
       }
       const inCodeBlock = (e.target as HTMLElement).closest?.('.cm-editor');
@@ -992,6 +965,12 @@ export function installShortcuts(ignore: (e: KeyboardEvent) => boolean): void {
         e.preventDefault();
         e.stopPropagation();
         editDrawing(editor);
+      } else if (e.code === 'KeyF') {
+        // Alt+F: plot the formula at the cursor (also from its input: stored first).
+        e.preventDefault();
+        e.stopPropagation();
+        closeFormula(editor, false);
+        plotAtCursor(editor.view());
       } else if (command) {
         e.preventDefault();
         e.stopPropagation();

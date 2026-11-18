@@ -23,7 +23,7 @@ function loadMermaid(): Promise<MermaidApi> {
   return loading;
 }
 
-function isDark(): boolean {
+export function isDark(): boolean {
   const theme = document.body.dataset.theme;
   if (theme) {
     return theme === 'dark';

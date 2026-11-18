@@ -16,6 +16,7 @@ https://github.com/user-attachments/assets/1b1b6b3e-4b06-4faf-919f-758eef49fd7b
 - Inline title like Obsidian: editing it renames the file.
 - Paste or drop images; they are saved in a per-note folder `note.assets/` and moved, copied and cleaned up together with the note.
 - Resize images by dragging their corners; images can also sit inside list items.
+- **Function plots with sliders** (like Desmos): a ```` ```plot ```` block draws functions written in LaTeX or plain math (`f(x) = a \sin(b x)`, `y = x^2/4`); every parameter gets a slider (`a = 1.5 [0, 5]`), its value is saved in the block when released. An expression list like Desmos (left of the graph when the note is wide enough, else below it): click a row to edit it, the empty last row adds one, drag a row's left edge (or `Alt+↑/↓`) to reorder, click a curve's color dot to hide or show it. Multi-letter names work once defined (`SigMult(x) = …`, `rate = 2 [0, 5]`). Drag to pan, scroll or pinch to zoom; formulas get auto-closed brackets and syntax colors like inline math. `Alt+F` plots the formula at the cursor with a slider for each parameter.
 - Block-level HTML is rendered (sanitized; double-click edits the source), `<details>` sections collapse.
 - Relative links to other files open in the neighboring editor group, `#L12-L20` selects those lines.
 - Link a file by pasting its path ("Copy Relative Path") or by dragging it from the Explorer with `Shift`: the link is stored relative to the note and titled after the file; hovering shows its path in the workspace. Moving or renaming a linked file in VS Code updates the links to it; links to files that no longer exist are struck through.
@@ -96,6 +97,7 @@ The full manual with all features and settings is in [docs/usage.md](docs/usage.
 | `Alt+↑` / `Alt+↓` | Move list item or block up/down |
 | `Tab` / `Shift+Tab` | Indent/outdent list item; in a heading, change its level |
 | `Alt+D` | Insert handwriting |
+| `Alt+F` | Plot the formula at the cursor (with sliders for its parameters), else insert an empty plot |
 | `Cmd+Shift+V` | Paste as plain text |
 | `Alt+K` | Ask Claude Code about the selection |
 | `Alt+Shift+K` | Ask and let Claude suggest changes; without a selection: review the whole note |
