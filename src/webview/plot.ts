@@ -320,19 +320,30 @@ const plotCodeBlocks = $prose(
     }),
 );
 
-// Inserts a plot after the block with the cursor (in place of an empty top-level paragraph). An empty
-// plot opens its source for editing.
-export function insertPlot(view: EditorView, source: string): void {
+// Inserts a block (plot, table) after the block with the cursor, in place of an empty top-level
+// paragraph. In a list item it goes into the item, under its text. Returns the block's position.
+export function insertBlock(view: EditorView, node: ProseNode, select: boolean): number {
   const { $from } = view.state.selection;
-  const node = view.state.schema.nodes['plot-block'].create({ value: source });
   const tr = view.state.tr;
+  let pos: number;
   if ($from.depth === 1 && $from.parent.isTextblock && $from.parent.content.size === 0) {
-    tr.replaceWith($from.before(), $from.after(), node);
+    pos = $from.before();
+    tr.replaceWith(pos, $from.after(), node);
   } else {
-    tr.insert($from.parent.isTextblock ? $from.after() : view.state.selection.to, node);
+    pos = $from.parent.isTextblock ? $from.after() : view.state.selection.to;
+    tr.insert(pos, node);
   }
-  editNext = !source;
+  if (select) {
+    tr.setSelection(TextSelection.near(tr.doc.resolve(pos + 1)));
+  }
   view.dispatch(tr.scrollIntoView());
+  return pos;
+}
+
+// Inserts a plot (see insertBlock). An empty plot opens its source for editing.
+export function insertPlot(view: EditorView, source: string): void {
+  editNext = !source;
+  insertBlock(view, view.state.schema.nodes['plot-block'].create({ value: source }), false);
 }
 
 // Alt+F: plots the formula at the cursor (selected, or right before/after it) with a slider for each

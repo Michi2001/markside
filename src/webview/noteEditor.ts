@@ -4,7 +4,7 @@ import '@milkdown/crepe/theme/common/style.css';
 import { imageBlockSchema } from '@milkdown/kit/component/image-block';
 import { commandsCtx, editorViewCtx, parserCtx, remarkPluginsCtx, remarkStringifyOptionsCtx } from '@milkdown/kit/core';
 import { clearTextInCurrentBlockCommand, inlineCodeSchema } from '@milkdown/kit/preset/commonmark';
-import { exitTable, extendListItemSchemaForTask } from '@milkdown/kit/preset/gfm';
+import { createTable, exitTable, extendListItemSchemaForTask } from '@milkdown/kit/preset/gfm';
 import { toggleMark } from '@milkdown/kit/prose/commands';
 import type { Mark } from '@milkdown/kit/prose/model';
 import { type EditorState, NodeSelection, Plugin, PluginKey, TextSelection } from '@milkdown/kit/prose/state';
@@ -20,11 +20,11 @@ import { drawRemotely, type FileLink, host, post, readClipboard, resolveLinks, r
 import { htmlBlock, remarkHtmlBlocks } from './htmlBlock';
 import { createImageBlockView, extendImageBlockSchema, remarkHtmlImages } from './imageView';
 import { enterEmptyItem, indentListItems, moveBlocksKeymap } from './moveBlocks';
-import { insertListImage, listImages, listItemHandler, remarkListImages } from './listImages';
+import { exitTableInList, insertListImage, listImages, listItemHandler, remarkListImages } from './listImages';
 import { PAIRS, autoPair } from './autoPair';
 import { evaluateLatex, formatResult } from './calc';
 import { renderMermaid } from './mermaid';
-import { insertPlot, plot, plotAtCursor, remarkPlots } from './plot';
+import { insertBlock, insertPlot, plot, plotAtCursor, remarkPlots } from './plot';
 import { installTexHighlight, refreshTexHighlight, setTexError } from './texHighlight';
 import { breakHandler, cellBreak, cellEnter, inCell, remarkTableBreaks, tableBullets } from './tableLines';
 import './style.css';
@@ -175,6 +175,11 @@ export async function createNoteEditor(
       [Crepe.Feature.CodeMirror]: { renderPreview: renderMermaid, previewOnlyByDefault: true },
       [Crepe.Feature.BlockEdit]: {
         buildMenu: (builder) => {
+          // Like Alt+T: in a list item the table goes into the item, and the cursor into its first cell.
+          builder.getGroup('advanced').group.items.find((item) => item.key === 'table')!.onRun = (ctx) => {
+            ctx.get(commandsCtx).call(clearTextInCurrentBlockCommand.key);
+            insertBlock(ctx.get(editorViewCtx), createTable(ctx, 3, 3), true);
+          };
           builder.getGroup('advanced').addItem('handwriting', {
             label: 'Handwriting',
             icon: PEN_ICON,
@@ -276,8 +281,9 @@ export async function createNoteEditor(
     'keydown',
     (e) => {
       // A key finishing a dead key (`^` on German keyboards) is part of a composition: its character
-      // arrives with `compositionend` and can't be prevented here (see below).
-      if (e.isComposing || inPlot(e)) {
+      // arrives with `compositionend` and can't be prevented here (see below). Keys taken by Crepe's
+      // slash menu (Enter picks an item) are prevented already.
+      if (e.isComposing || e.defaultPrevented || inPlot(e)) {
         return;
       }
       const input = (e.target as Element).closest?.('.milkdown-latex-inline-edit .ProseMirror');
@@ -319,10 +325,12 @@ export async function createNoteEditor(
         e.preventDefault();
         e.stopPropagation();
       } else if (!input && e.key === 'Enter' && e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && inCell(editor.view().state)) {
-        // In a table Shift+Enter leaves it (Enter starts a new line in the cell).
+        // In a table Shift+Enter leaves it (Enter starts a new line in the cell); in a list item into a new item.
         e.preventDefault();
         e.stopPropagation();
-        editor.crepe.editor.action(callCommand(exitTable.key));
+        if (!exitTableInList(editor.view())) {
+          editor.crepe.editor.action(callCommand(exitTable.key));
+        }
       } else if (!input && plain && e.key === 'Backspace' && headingBackspace(editor.view())) {
         e.preventDefault();
         e.stopPropagation();
@@ -940,7 +948,8 @@ export function installShortcuts(ignore: (e: KeyboardEvent) => boolean): void {
       const inCodeBlock = (e.target as HTMLElement).closest?.('.cm-editor');
       if (e.key === 'Tab' && !e.altKey && !e.metaKey && !e.ctrlKey && !inCodeBlock) {
         const view = editor.view();
-        if (indentListItems(view, e.shiftKey) || shiftHeading(view, e.shiftKey)) {
+        // In a table cell (also inside a list) Tab moves between cells (gfm's keymap).
+        if (!inCell(view.state) && (indentListItems(view, e.shiftKey) || shiftHeading(view, e.shiftKey))) {
           e.preventDefault();
           e.stopPropagation();
         }
@@ -971,6 +980,12 @@ export function installShortcuts(ignore: (e: KeyboardEvent) => boolean): void {
         e.stopPropagation();
         closeFormula(editor, false);
         plotAtCursor(editor.view());
+      } else if (e.code === 'KeyT') {
+        // Alt+T: a 3×3 table under the current block (in lists inside the item; the slash menu is off there).
+        e.preventDefault();
+        e.stopPropagation();
+        editor.crepe.editor.action((ctx) => insertBlock(ctx.get(editorViewCtx), createTable(ctx, 3, 3), true));
+        editor.view().focus();
       } else if (command) {
         e.preventDefault();
         e.stopPropagation();

@@ -1,7 +1,22 @@
 import * as esbuild from 'esbuild';
-import { cpSync } from 'fs';
+import { cpSync, readFileSync } from 'fs';
 
 const watch = process.argv.includes('--watch');
+
+// Crepe hides its slash menu in list items; tables, plots, images, … may go there too (listImages.ts).
+const LIST_CHECK = '|| isInList(view2.state.selection)';
+const crepeSlashInLists = {
+  name: 'crepe-slash-in-lists',
+  setup(build) {
+    build.onLoad({ filter: /@milkdown[\\/]crepe[\\/]lib[\\/]esm[\\/]index\.js$/ }, (args) => {
+      const source = readFileSync(args.path, 'utf8');
+      if (!source.includes(LIST_CHECK)) {
+        throw new Error('crepe-slash-in-lists: Crepe changed, update the patch in esbuild.mjs');
+      }
+      return { contents: source.replace(LIST_CHECK, ''), loader: 'js' };
+    });
+  },
+};
 
 const configs = [
   {
@@ -25,6 +40,7 @@ const configs = [
     sourcemap: watch,
     loader: { '.woff': 'file', '.woff2': 'file', '.ttf': 'file' },
     assetNames: 'assets/[name]-[hash]',
+    plugins: [crepeSlashInLists],
   },
   {
     // PDF view with notes (src/pdfEditor.ts).
@@ -38,6 +54,7 @@ const configs = [
     sourcemap: watch,
     loader: { '.woff': 'file', '.woff2': 'file', '.ttf': 'file' },
     assetNames: 'assets/[name]-[hash]',
+    plugins: [crepeSlashInLists],
   },
   {
     // Mermaid, loaded on demand by src/webview/mermaid.ts (both webviews).

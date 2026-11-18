@@ -1,6 +1,7 @@
 import type { RemarkPlugin } from '@milkdown/kit/transformer';
-import type { Node as ProseNode } from '@milkdown/kit/prose/model';
-import { type EditorState, NodeSelection, Plugin, TextSelection } from '@milkdown/kit/prose/state';
+import type { Node as ProseNode, ResolvedPos } from '@milkdown/kit/prose/model';
+import { type EditorState, NodeSelection, Plugin, type Selection, TextSelection } from '@milkdown/kit/prose/state';
+import { CellSelection } from '@milkdown/kit/prose/tables';
 import { Decoration, DecorationSet, type EditorView } from '@milkdown/kit/prose/view';
 import { $prose } from '@milkdown/kit/utils';
 import { gfmTaskListItemToMarkdown } from 'mdast-util-gfm-task-list-item';
@@ -10,6 +11,7 @@ import { htmlImageToBlock } from './imageView';
 //   - Text            → paragraph "Text" + image-block
 //     ![](a.png)
 //   - ![](b.png)      → empty paragraph (hidden, `lead`) + image-block
+// Other blocks starting an item (`- | a | b |`, `- ```plot`) get the same hidden lead.
 
 type MdNode = { type: string; children?: MdNode[]; value?: string; [key: string]: unknown };
 
@@ -81,7 +83,7 @@ function convertItems(node: MdNode): void {
   if (isEmptyParagraph(children[0]) && children[1]?.type === 'image-block') {
     children.shift();
   }
-  if (children[0]?.type === 'image-block') {
+  if (children[0] && children[0].type !== 'paragraph' && children[0].type !== 'list') {
     children.unshift({ type: 'paragraph', children: [] });
   }
   node.children = children;
@@ -105,8 +107,8 @@ function serializedImage(node: MdNode): MdNode | undefined {
 }
 
 // Serialize side: images after a paragraph are written on its next lines (separate blocks would need a
-// blank line, which makes the list loose); an image-only item drops its empty lead paragraph, so it is
-// saved as `- ![](b.png)`. Wraps GFM's task list handler (handlers in the stringify options replace
+// blank line, which makes the list loose); an item starting with an image (or a table, plot, …) drops its
+// empty lead paragraph, so it is saved as `- ![](b.png)` (as `- <br />` the block would be swallowed by HTML). Wraps GFM's task list handler (handlers in the stringify options replace
 // those of extensions).
 export const listItemHandler: typeof taskListItem = (node, parent, state, info) => {
   const children: MdNode[] = [];
@@ -119,10 +121,14 @@ export const listItemHandler: typeof taskListItem = (node, parent, state, info) 
       children.push(child);
     }
   }
-  if (isEmptyParagraph(children[0]) && children[1] && serializedImage(children[1])) {
+  const next = children[1];
+  if (isEmptyParagraph(children[0]) && next && (serializedImage(next) || (next.type !== 'paragraph' && next.type !== 'list'))) {
     children.shift();
   }
-  return taskListItem({ ...node, children } as typeof node, parent, state, info);
+  // A line right after a table (paragraph, image, another table) would be read as one more table row:
+  // such an item needs blank lines between its blocks.
+  const spread = node.spread || children.some((child, i) => child.type === 'table' && children[i + 1] && children[i + 1].type !== 'list');
+  return taskListItem({ ...node, children, spread } as typeof node, parent, state, info);
 };
 
 // Inserts an image block into the list item the cursor is in, after its own content (before sublists),
@@ -147,7 +153,7 @@ export function insertListImage(view: EditorView, src: string): boolean {
   return false;
 }
 
-// Empty lead paragraph of an image-only item, hidden unless the cursor is in it.
+// Empty lead paragraph of an item starting with an image, table, plot, …, hidden unless the cursor is in it.
 function leadDecorations(state: EditorState): DecorationSet {
   const decorations: Decoration[] = [];
   const { from, to } = state.selection;
@@ -156,7 +162,7 @@ function leadDecorations(state: EditorState): DecorationSet {
       const lead = node.firstChild!;
       const start = pos + 1;
       const cursorInside = from <= start + lead.nodeSize - 1 && to >= start + 1;
-      if (lead.content.size === 0 && node.childCount > 1 && node.child(1).type.name === 'image-block' && !cursorInside) {
+      if (lead.content.size === 0 && node.childCount > 1 && node.child(1).type.name !== 'paragraph' && !isList(node.child(1)) && !cursorInside) {
         decorations.push(Decoration.node(start, start + lead.nodeSize, { class: 'mdlive-image-lead' }));
       }
     }
@@ -165,20 +171,63 @@ function leadDecorations(state: EditorState): DecorationSet {
   return DecorationSet.create(state.doc, decorations);
 }
 
-// Enter on a selected image in a list item starts a new item below it, as Enter at the end of its text would.
-function enterAfterImage(view: EditorView, event: KeyboardEvent): boolean {
-  const { selection } = view.state;
-  if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.metaKey || event.ctrlKey) {
-    return false;
+// The list item and its position when a whole block in it is selected: an image, plot, … (node
+// selection) or a table (all its cells).
+function selectedBlockItem(selection: Selection): [ProseNode, number] | undefined {
+  const { $from } = selection;
+  if (selection instanceof NodeSelection && selection.node.isBlock && !isList(selection.node) && $from.parent.type.name === 'list_item') {
+    return [$from.parent, $from.before()];
   }
-  if (!(selection instanceof NodeSelection) || selection.node.type.name !== 'image-block' || selection.$from.parent.type.name !== 'list_item') {
-    return false;
+  if (selection instanceof CellSelection && selection.isRowSelection() && selection.isColSelection()) {
+    return tableItem($from);
   }
-  const item = selection.$from.parent;
-  const end = selection.$from.before() + item.nodeSize;
+  return undefined;
+}
+
+// The list item (and its position) directly holding the table around `$pos`.
+function tableItem($pos: ResolvedPos): [ProseNode, number] | undefined {
+  const depth = [...Array($pos.depth + 1).keys()].find((d) => $pos.node(d).type.name === 'table');
+  return depth && $pos.node(depth - 1).type.name === 'list_item' ? [$pos.node(depth - 1), $pos.before(depth - 1)] : undefined;
+}
+
+// Starts a new (unchecked) item right after the given one, with the cursor in it.
+function addItemAfter(view: EditorView, item: ProseNode, itemPos: number): void {
+  const end = itemPos + item.nodeSize;
   const attrs = 'checked' in item.attrs && item.attrs.checked !== null ? { ...item.attrs, checked: false } : item.attrs;
   const tr = view.state.tr.insert(end, item.type.createAndFill(attrs)!);
   view.dispatch(tr.setSelection(TextSelection.create(tr.doc, end + 2)).scrollIntoView());
+}
+
+// Shift+Enter in a table inside a list item leaves it into a new item below (gfm's exitTable would add
+// a paragraph to the item). Returns false outside such tables.
+export function exitTableInList(view: EditorView): boolean {
+  const found = tableItem(view.state.selection.$from);
+  if (found) {
+    addItemAfter(view, ...found);
+  }
+  return !!found;
+}
+
+// Enter on a selected image, plot or table in a list item, or at the end of an item's text followed only
+// by such blocks, starts a new item below the item (splitting it would move those blocks along).
+function enterAfterImage(view: EditorView, event: KeyboardEvent): boolean {
+  const { selection } = view.state;
+  const { $from } = selection;
+  if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.metaKey || event.ctrlKey) {
+    return false;
+  }
+  const beforeBlocks =
+    selection.empty &&
+    $from.parent.type.name === 'paragraph' &&
+    $from.parentOffset === $from.parent.content.size &&
+    $from.node(-1)?.type.name === 'list_item' &&
+    $from.indexAfter(-1) < $from.node(-1).childCount &&
+    $from.node(-1).content.content.slice($from.indexAfter(-1)).every((child) => child.type.name !== 'paragraph' && !isList(child));
+  const found = beforeBlocks ? ([$from.node(-1), $from.before(-1)] as const) : selectedBlockItem(selection);
+  if (!found) {
+    return false;
+  }
+  addItemAfter(view, ...found);
   return true;
 }
 
