@@ -376,6 +376,22 @@ function plotSource(formula: string): string {
 // ---------- Node view ----------
 
 const live = new Set<PlotView>();
+
+// The plot clicked last: its wheel zooms (`.active` shows it) until a click elsewhere.
+let activePlot: PlotView | undefined;
+window.addEventListener(
+  'pointerdown',
+  (e) => {
+    const dom = (e.target as Element).closest?.('.mdlive-plot');
+    const plot = [...live].find((p) => p.dom === dom);
+    if (plot !== activePlot) {
+      activePlot?.dom.classList.remove('active');
+      plot?.dom.classList.add('active');
+      activePlot = plot;
+    }
+  },
+  true,
+);
 let themeObserver: MutationObserver | undefined;
 
 class PlotView implements NodeView {
@@ -510,9 +526,14 @@ class PlotView implements NodeView {
       this.draw();
     });
     // The wheel zooms around the pointer (like Desmos); a pinch (Ctrl+wheel) sends smaller deltas.
+    // Only once the plot was clicked (`activePlot`), so scrolling the page never zooms a plot it passes;
+    // a pinch always zooms.
     canvas.addEventListener(
       'wheel',
       (e) => {
+        if (!e.ctrlKey && activePlot !== this) {
+          return;
+        }
         e.preventDefault();
         const rect = canvas.getBoundingClientRect();
         const factor = Math.exp(e.deltaY * (e.ctrlKey ? 0.01 : 0.002));
@@ -1296,6 +1317,9 @@ class PlotView implements NodeView {
   destroy(): void {
     this.resize.disconnect();
     live.delete(this);
+    if (activePlot === this) {
+      activePlot = undefined;
+    }
   }
 }
 

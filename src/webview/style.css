@@ -977,6 +977,11 @@ body[data-theme='dark'] .milkdown .ProseMirror[data-format~='inlineCode'] {
   white-space: normal;
 }
 
+/* Clicked: the wheel zooms this plot now (plot.ts, activePlot). */
+.milkdown .ProseMirror .mdlive-plot.active {
+  border-color: color-mix(in srgb, var(--crepe-color-primary) 55%, transparent);
+}
+
 .milkdown .ProseMirror .mdlive-plot.ProseMirror-selectednode {
   outline: 1px solid var(--vscode-focusBorder);
 }
