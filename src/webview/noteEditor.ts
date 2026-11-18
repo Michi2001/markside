@@ -6,6 +6,7 @@ import { commandsCtx, editorViewCtx, parserCtx, remarkPluginsCtx, remarkStringif
 import { clearTextInCurrentBlockCommand, inlineCodeSchema } from '@milkdown/kit/preset/commonmark';
 import { exitTable, extendListItemSchemaForTask } from '@milkdown/kit/preset/gfm';
 import { toggleMark } from '@milkdown/kit/prose/commands';
+import type { Mark } from '@milkdown/kit/prose/model';
 import { type EditorState, NodeSelection, Plugin, PluginKey, TextSelection } from '@milkdown/kit/prose/state';
 import { Decoration, DecorationSet, type EditorView } from '@milkdown/kit/prose/view';
 import { $prose, callCommand, insert } from '@milkdown/kit/utils';
@@ -229,7 +230,7 @@ export async function createNoteEditor(
       onChange(markdown);
     });
   });
-  crepe.editor.use(moveBlocksKeymap).use(listImages).use(highlight).use(dim).use(htmlBlock).use(aiAnnotations).use(brokenLinks).use(codeMode).use(formulaFocus).use(tableBullets);
+  crepe.editor.use(moveBlocksKeymap).use(listImages).use(highlight).use(dim).use(htmlBlock).use(aiAnnotations).use(brokenLinks).use(codeMode).use(formatMode).use(formulaFocus).use(tableBullets);
   configure?.(crepe);
   await crepe.create();
   const view = editor.view();
@@ -802,6 +803,67 @@ const codeMode = $prose(
       },
     }),
 );
+
+// Formats toggled with only a cursor (stored marks) are invisible until something is typed: while the
+// marks for the next text differ from those of the character before the cursor, a badge at the cursor
+// lists them (switched off ones struck through). While the next text gets any format, the caret is
+// colored (code in its own color).
+const MODE_LABELS: Record<string, string> = { strong: 'B', emphasis: 'I', strike_through: 'S', inlineCode: '</>', dim: 'A' };
+const formatMode = $prose(
+  () =>
+    new Plugin({
+      props: {
+        // The caret shows the formats the next typed text gets, all the time (not only before typing).
+        attributes: (state): Record<string, string> => {
+          const $cursor = (state.selection as TextSelection).$cursor;
+          const names = $cursor ? (state.storedMarks ?? $cursor.marks()).map((mark) => mark.type.name).filter((name) => name !== 'link') : [];
+          return names.length ? { 'data-format': names.join(' ') } : {};
+        },
+        decorations: (state) => {
+          const changes = modeChanges(state);
+          if (!changes) {
+            return null;
+          }
+          const key = changes.map(({ mark, on }) => `${on ? '+' : '-'}${mark.type.name}:${mark.attrs.color ?? ''}`).join(' ');
+          const badge = () => {
+            const wrap = document.createElement('span');
+            wrap.className = 'mdlive-mode';
+            wrap.contentEditable = 'false';
+            const inner = wrap.appendChild(document.createElement('span'));
+            for (const { mark, on } of changes) {
+              const item = inner.appendChild(document.createElement('span'));
+              item.className = `mdlive-mode-${mark.type.name}${on ? '' : ' off'}`;
+              if (mark.type.name === 'highlight') {
+                item.dataset.color = mark.attrs.color as string;
+                if (!['yellow', 'red', 'green', 'blue'].includes(mark.attrs.color as string)) {
+                  item.style.background = mark.attrs.color as string;
+                }
+              } else {
+                item.textContent = MODE_LABELS[mark.type.name] ?? mark.type.name;
+              }
+            }
+            return wrap;
+          };
+          return DecorationSet.create(state.doc, [Decoration.widget(state.selection.from, badge, { side: 1, key, ignoreSelection: true })]);
+        },
+      },
+    }),
+);
+
+function modeChanges(state: EditorState): { mark: Mark; on: boolean }[] | null {
+  const $cursor = (state.selection as TextSelection).$cursor;
+  if (!$cursor || !state.storedMarks) {
+    return null;
+  }
+  const shown = (mark: Mark) => mark.type.name !== 'link';
+  const next = state.storedMarks.filter(shown);
+  const before = ($cursor.nodeBefore?.marks ?? []).filter(shown);
+  const changes = [
+    ...next.filter((mark) => !mark.isInSet(before)).map((mark) => ({ mark, on: true })),
+    ...before.filter((mark) => !mark.isInSet(next) && !next.some((m) => m.type === mark.type)).map((mark) => ({ mark, on: false })),
+  ];
+  return changes.length ? changes : null;
+}
 
 // Runs a formatting command on the selection; with only a cursor it toggles the format for what is
 // typed next (stored marks). `wholeItem` (Alt+Shift) applies it to the whole text of the touched list

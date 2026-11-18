@@ -876,3 +876,92 @@ body[data-theme='light'] {
 ::highlight(mdlive-tex-error) {
   text-decoration: underline wavy var(--vscode-errorForeground, #f85149);
 }
+
+/* Format mode at the cursor (formatMode in noteEditor.ts): formats switched on/off with only a cursor,
+   shown before anything is typed. The badge takes no room, so the text doesn't shift. The caret is
+   colored as long as the next typed text gets a format (data-format = its mark names). */
+.milkdown .ProseMirror[data-format] {
+  caret-color: var(--crepe-color-primary);
+}
+
+.milkdown .ProseMirror[data-format~='inlineCode'] {
+  caret-color: #d9480f;
+}
+
+body.vscode-dark .milkdown .ProseMirror[data-format~='inlineCode'],
+body[data-theme='dark'] .milkdown .ProseMirror[data-format~='inlineCode'] {
+  caret-color: #ff8c42;
+}
+
+.milkdown .mdlive-mode {
+  position: relative;
+  display: inline;
+}
+
+.milkdown .mdlive-mode > span {
+  position: absolute;
+  left: 1px;
+  bottom: 0.85em;
+  display: flex;
+  gap: 2px;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: var(--vscode-editorWidget-background, rgba(127, 127, 127, 0.15));
+  border: 1px solid color-mix(in srgb, var(--crepe-color-primary) 50%, transparent);
+  font: 600 10px/14px var(--vscode-font-family, sans-serif);
+  font-style: normal;
+  color: var(--crepe-color-primary);
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+}
+
+.milkdown .mdlive-mode .mdlive-mode-emphasis {
+  font-style: italic;
+  font-family: Georgia, serif;
+}
+
+.milkdown .mdlive-mode .mdlive-mode-strike_through {
+  text-decoration: line-through;
+}
+
+.milkdown .mdlive-mode .mdlive-mode-inlineCode {
+  font-family: var(--vscode-editor-font-family, monospace);
+}
+
+.milkdown .mdlive-mode .mdlive-mode-dim {
+  opacity: 0.5;
+}
+
+.milkdown .mdlive-mode .off {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+
+.milkdown .mdlive-mode .mdlive-mode-highlight {
+  align-self: center;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(255, 208, 0, 0.9);
+}
+
+.milkdown .mdlive-mode .mdlive-mode-highlight[data-color='red'] {
+  background: rgba(255, 70, 110, 0.9);
+}
+
+.milkdown .mdlive-mode .mdlive-mode-highlight[data-color='green'] {
+  background: rgba(60, 200, 90, 0.9);
+}
+
+.milkdown .mdlive-mode .mdlive-mode-highlight[data-color='blue'] {
+  background: rgba(70, 140, 255, 0.9);
+}
+
+.milkdown .mdlive-mode .mdlive-mode-highlight.off {
+  opacity: 0.35;
+}
+
+.milkdown:not(:focus-within) .mdlive-mode {
+  display: none;
+}
