@@ -831,12 +831,17 @@ const formatMode = $prose(
     }),
 );
 
+// Key of a plugin keeping italic at the cursor all the time (the explanations in the PDF view): there
+// italic is no mode worth a badge, and the badge appearing on mousedown broke drag-selecting text.
+export const ownItalicKey = new PluginKey('ownItalic');
+
 function modeChanges(state: EditorState): { mark: Mark; on: boolean }[] | null {
   const $cursor = (state.selection as TextSelection).$cursor;
   if (!$cursor || !state.storedMarks) {
     return null;
   }
-  const shown = (mark: Mark) => mark.type.name !== 'link';
+  const ownItalic = !!ownItalicKey.get(state);
+  const shown = (mark: Mark) => mark.type.name !== 'link' && !(ownItalic && mark.type.name === 'emphasis');
   const next = state.storedMarks.filter(shown);
   const before = ($cursor.nodeBefore?.marks ?? []).filter(shown);
   const changes = [

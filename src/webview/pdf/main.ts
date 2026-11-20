@@ -20,6 +20,7 @@ import {
   getActiveEditor,
   installShortcuts,
   listItemRange,
+  ownItalicKey,
   runFormatCommand,
   selectedImages,
   setActiveEditor,
@@ -949,6 +950,7 @@ function createClaude(cardEl: HTMLElement, page: number): Claude {
 const ownItalic = $prose(
   () =>
     new Plugin({
+      key: ownItalicKey,
       appendTransaction: (_trs, _old, state) => {
         const em = state.schema.marks.emphasis;
         const $cursor = (state.selection as TextSelection).$cursor;
