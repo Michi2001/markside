@@ -198,6 +198,7 @@ export function indentListItems(view: EditorView, outdent: boolean): boolean {
 export function enterEmptyItem(view: EditorView): boolean {
   const { $from, empty } = view.state.selection;
   const item = $from.node(-1);
+  const isEmptyParagraph = (node: ProseNode): boolean => node.type.name === 'paragraph' && node.content.size === 0;
   if (
     !empty ||
     $from.parent.type.name !== 'paragraph' ||
@@ -205,9 +206,23 @@ export function enterEmptyItem(view: EditorView): boolean {
     item?.type.name !== 'list_item' ||
     $from.index(-1) !== 0 ||
     // An image-only item has an empty lead paragraph: not empty.
-    item.content.content.some((child, i) => i > 0 && !isList(child))
+    item.content.content.some((child, i) => i > 0 && !isList(child) && !isEmptyParagraph(child))
   ) {
     return false;
+  }
+  // Further empty paragraphs (`- text` + blank line + `  <br />` in the file) would travel along with
+  // every split, so Enter never left the list: drop them first.
+  const itemPos = $from.before(-1);
+  const tr = view.state.tr;
+  item.forEach((child, offset, i) => {
+    if (i > 0 && isEmptyParagraph(child)) {
+      const pos = tr.mapping.map(itemPos + 1 + offset);
+      tr.delete(pos, pos + child.nodeSize);
+    }
+  });
+  if (tr.docChanged) {
+    view.dispatch(tr);
+    return enterEmptyItem(view);
   }
   if ($from.depth >= 4 && $from.node(-3).type.name === 'list_item') {
     const { state } = view;
