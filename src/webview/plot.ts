@@ -210,7 +210,7 @@ function sliderLine(slider: Slider): string {
 // multi-letter names as upright (functions) or italic (variables) words.
 function toTex(text: string, words: Model['words']): string {
   let result = text
-    .replace(/(?<![\\a-zA-Z])(arcsin|arccos|arctan|sinh|cosh|tanh|sin|cos|tan|cot|sec|csc|ln|log|exp|pi)(?![a-zA-Z])/g, '\\$1')
+    .replace(/(?<![\\a-zA-Z])(arcsin|arccos|arctan|sinh|cosh|tanh|sin|cos|tan|cot|sec|csc|ln|log|exp|max|min|pi)(?![a-zA-Z])/g, '\\$1')
     .replace(/\*/g, '\\cdot ');
   for (const [list, command] of [
     [words.functions, 'operatorname'],

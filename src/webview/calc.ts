@@ -35,7 +35,9 @@ const FUNCS: Record<string, (x: number) => number> = {
   sign: Math.sign,
 };
 // Words recognized without a backslash (plain syntax), longest first so `sinh` beats `sin`.
-const WORDS = [...Object.keys(FUNCS), 'sqrt', 'pi'].sort((a, b) => b.length - a.length);
+// Functions of any number of arguments: `\max(a, b, c)`.
+const LIST_FUNCS: Record<string, (...v: number[]) => number> = { max: Math.max, min: Math.min };
+const WORDS = [...Object.keys(FUNCS), ...Object.keys(LIST_FUNCS), 'sqrt', 'pi'].sort((a, b) => b.length - a.length);
 const GREEK = new Set(
   'alpha beta gamma delta epsilon varepsilon zeta eta theta vartheta iota kappa lambda mu nu xi rho sigma tau upsilon phi varphi chi psi omega Gamma Delta Theta Lambda Xi Sigma Phi Psi Omega'.split(' '),
 );
@@ -118,7 +120,7 @@ function tokenize(src: string, words: string[] = []): string[] {
     } else if (UNICODE[c]) {
       tokens.push(UNICODE[c]);
       i++;
-    } else if ('+-*/^!()[]{}|'.includes(c)) {
+    } else if ('+-*/^!()[]{}|,'.includes(c)) {
       tokens.push(c);
       i++;
     } else {
@@ -147,7 +149,7 @@ export function compile(src: string, functions: Set<string> = new Set(), variabl
       fail(got === undefined ? `Missing "${t}"` : `Expected "${t}" instead of "${got.replace(/^@/, '')}"`);
     }
   };
-  const isFunc = (t: string | undefined): boolean => t !== undefined && t.slice(1) in FUNCS;
+  const isFunc = (t: string | undefined): boolean => t !== undefined && (t.slice(1) in FUNCS || t.slice(1) in LIST_FUNCS);
   const startsPrimary = (t: string | undefined): boolean =>
     t !== undefined && (/^[\d.@\\]/.test(t) || t in OPEN || t === 'e' || (t === '|' && absDepth === 0));
 
@@ -263,6 +265,20 @@ export function compile(src: string, functions: Set<string> = new Set(), variabl
       }
       names.add(name);
       return (env) => env.vars[name] ?? NaN;
+    }
+    const listFunc = LIST_FUNCS[t.slice(1)];
+    if (listFunc) {
+      const open = tokens[pos++];
+      if (open !== '(' && open !== '{') {
+        return fail(`${t.slice(1)} needs (…)`);
+      }
+      const args = [expr()];
+      while (peek() === ',') {
+        pos++;
+        args.push(expr());
+      }
+      expect(OPEN[open]);
+      return (env) => listFunc(...args.map((a) => a(env)));
     }
     const func = FUNCS[t.slice(1)];
     if (func) {
