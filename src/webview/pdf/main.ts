@@ -226,7 +226,19 @@ function clampZoom(z: number, base: number): number {
 // Zoom of the notes column: the user zoom, but when zooming in (in a narrow window, e.g. split view,
 // where the pages start out small) the notes only grow once the pages are larger than their PDF size.
 function notesZoom(): number {
-  return zoom <= 1 ? zoom : Math.min(zoom, Math.max(1, scale));
+  const z = zoom * resizeZoom;
+  return z <= 1 ? z : Math.min(z, Math.max(1, scale));
+}
+
+// Resizing the window keeps the pages' size where the new width allows it (maximizing a group shows
+// as much of the page as before, with more room for notes); `resizeZoom` undoes the change of the
+// relative `zoom` for the notes, so they keep their size too.
+let resizeZoom = 1;
+function keepScaleOnResize(): void {
+  const base = baseScale();
+  const next = clampZoom(Math.min(scale / base, Math.max(zoom, 1)), base);
+  resizeZoom *= zoom / next;
+  zoom = next;
 }
 
 function sizePage(pv: PageView): void {
@@ -416,6 +428,8 @@ function applyScale(): void {
   // Keeps the position in the document while the pages change size.
   if (windowSize() === anchorSize || !scrollAnchor) {
     saveScrollAnchor();
+  } else {
+    keepScaleOnResize();
   }
   const anchor = scrollAnchor;
   scale = fitScale();
