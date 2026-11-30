@@ -230,13 +230,16 @@ function notesZoom(): number {
   return z <= 1 ? z : Math.min(z, Math.max(1, scale));
 }
 
-// Resizing the window keeps the pages' size where the new width allows it (maximizing a group shows
-// as much of the page as before, with more room for notes); `resizeZoom` undoes the change of the
-// relative `zoom` for the notes, so they keep their size too.
+// Resizing the window keeps the page scale the user last chose (`userScale`) where the new width
+// allows it (maximizing a group shows as much of the page as before, with more room for notes);
+// narrower, the pages shrink only down to the zoom relative to the fitted size they had. `resizeZoom`
+// undoes the change of the relative `zoom` for the notes, so they keep their size too; `zoom *
+// resizeZoom` stays constant across resizes.
 let resizeZoom = 1;
+let userScale = 0;
 function keepScaleOnResize(): void {
   const base = baseScale();
-  const next = clampZoom(Math.min(scale / base, Math.max(zoom, 1)), base);
+  const next = clampZoom(Math.min((userScale || scale) / base, Math.max(zoom * resizeZoom, 1)), base);
   resizeZoom *= zoom / next;
   zoom = next;
 }
@@ -426,13 +429,17 @@ function applyScale(): void {
     return;
   }
   // Keeps the position in the document while the pages change size.
-  if (windowSize() === anchorSize || !scrollAnchor) {
-    saveScrollAnchor();
-  } else {
+  const resized = windowSize() !== anchorSize && !!scrollAnchor;
+  if (resized) {
     keepScaleOnResize();
+  } else {
+    saveScrollAnchor();
   }
   const anchor = scrollAnchor;
   scale = fitScale();
+  if (!resized) {
+    userScale = scale;
+  }
   pages.forEach(sizePage);
   layoutAll();
   if (anchor) {
