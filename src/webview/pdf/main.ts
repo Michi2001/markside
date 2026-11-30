@@ -386,17 +386,45 @@ function createPageView(page: PDFPageProxy): PageView {
   return { num: page.pageNumber, page, width, height, row, pageEl, marks, margin, lines, divider, renderedScale: 0 };
 }
 
+// Position in the document (first visible row, its top as share of its height), saved on scroll while
+// the window keeps its size: resizing (maximizing an editor group, Cmd+E) may first shrink or hide the
+// webview, which clamps the scroll offset before `resize` fires.
+let scrollAnchor: { pv: PageView; offset: number } | undefined;
+let anchorSize = '';
+
+function windowSize(): string {
+  return `${window.innerWidth}x${window.innerHeight}`;
+}
+
+function saveScrollAnchor(): void {
+  const pv = pages.find((p) => p.row.getBoundingClientRect().bottom > 0);
+  scrollAnchor = pv && { pv, offset: pv.row.getBoundingClientRect().top / pv.row.offsetHeight };
+  anchorSize = windowSize();
+}
+
+window.addEventListener('scroll', () => {
+  if (windowSize() === anchorSize) {
+    saveScrollAnchor();
+  }
+});
+
 function applyScale(): void {
-  const next = fitScale();
+  // Hidden webview: nothing to fit, the next resize lays it out.
+  if (window.innerWidth === 0 || window.innerHeight === 0) {
+    return;
+  }
   // Keeps the position in the document while the pages change size.
-  const anchor = pages.find((p) => p.row.getBoundingClientRect().bottom > 0);
-  const offset = anchor ? anchor.row.getBoundingClientRect().top / anchor.row.offsetHeight : 0;
-  scale = next;
+  if (windowSize() === anchorSize || !scrollAnchor) {
+    saveScrollAnchor();
+  }
+  const anchor = scrollAnchor;
+  scale = fitScale();
   pages.forEach(sizePage);
   layoutAll();
   if (anchor) {
-    window.scrollTo(0, anchor.row.offsetTop - offset * anchor.row.offsetHeight);
+    window.scrollTo(0, anchor.pv.row.offsetTop - anchor.offset * anchor.pv.row.offsetHeight);
   }
+  anchorSize = windowSize();
 }
 
 async function loadPdf(url: string): Promise<void> {
@@ -429,6 +457,7 @@ async function loadPdf(url: string): Promise<void> {
   applyExplanations(explanations);
   applyDividers(dividers);
   pages.forEach((pv) => pageObserver.observe(pv.row));
+  saveScrollAnchor();
   reportView();
 }
 
