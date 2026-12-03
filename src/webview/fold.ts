@@ -281,8 +281,8 @@ function currentHeading(state: EditorState): number | null {
   return result;
 }
 
-// List item to toggle: a collapsed item the cursor is in, otherwise in a sub-item the innermost item
-// with a sublist (the sub-item itself, or the item it belongs to). Top-level items fold their heading.
+// List item to toggle: a collapsed item the cursor is in, otherwise the innermost item with a sublist
+// (the item itself, or the item it belongs to). Top-level items without sublist fold their lead/heading.
 function currentItem(state: EditorState): number | null {
   const { $head } = state.selection;
   const folded = foldKey.getState(state)!;
@@ -295,9 +295,6 @@ function currentItem(state: EditorState): number | null {
   const collapsed = items.find((pos) => folded.includes(pos));
   if (collapsed !== undefined) {
     return collapsed;
-  }
-  if (items.length < 2) {
-    return null;
   }
   return items.find((pos) => hasSublist(state.doc.nodeAt(pos)!)) ?? null;
 }
