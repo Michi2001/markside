@@ -15,7 +15,7 @@ npm run package      # build .vsix (vsce)
 **After every change:** package and install the extension right away, so the user's normal VS Code runs the new version (then remind them to run "Developer: Reload Window"):
 
 ```bash
-npm run package && code --install-extension markside-0.1.0.vsix --force
+npm run package && code --install-extension markside-0.2.0.vsix --force
 ```
 
 `F5` (`.vscode/launch.json`, local only, not in Git) builds and launches an Extension Development Host with the `notes/` folder as test workspace. There are no automated tests; verify changes manually in that instance.

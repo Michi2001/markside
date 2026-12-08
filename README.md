@@ -51,7 +51,7 @@ Or build it yourself:
 ```bash
 npm install
 npm run package
-code --install-extension markside-0.1.0.vsix
+code --install-extension markside-0.2.0.vsix
 ```
 
 ### Requirements

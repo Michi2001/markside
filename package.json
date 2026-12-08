@@ -2,7 +2,7 @@
   "name": "markside",
   "displayName": "Markside – Live Markdown Editor & PDF Notes",
   "description": "Obsidian-style live Markdown editing and PDF margin notes, with handwriting and Claude Code integration.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "michael",
   "license": "MIT",
   "repository": {
