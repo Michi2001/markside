@@ -37,7 +37,7 @@ https://github.com/user-attachments/assets/1b1b6b3e-4b06-4faf-919f-758eef49fd7b
 ### Claude Code integration (optional)
 - `Alt+K` sends the selected passage, highlight or page, together with your notes on it, to [Claude Code](https://claude.com/claude-code) as context for a question.
 - Claude can explain slides in advance: every slide gets its key message and a short explanation, shown in the page's note card. Your own additions are kept apart (italics).
-- With `Alt+Shift+K`, Claude may also change things: in a PDF it proposes a short annotation, in a note it suggests corrections (wrong or imprecise statements, typos, a central point missing entirely; no extra examples or details) shown as cards you apply or dismiss with one click. Without a selection it reviews the whole note, against the PDF next to it if there is one. All of this runs in your Claude Code chat, so follow-up questions keep the context; `Alt+K` on a suggestion card asks about it.
+- With `Alt+Shift+K`, Claude may also change things: in a PDF it proposes a short annotation, in a note it suggests corrections (wrong or imprecise statements, typos, a central point missing entirely; no extra examples or details) shown right in the text (struck-through and inserted words) that you apply or dismiss with one click. Without a selection it reviews the whole note, against the PDF next to it if there is one. All of this runs in your Claude Code chat, so follow-up questions keep the context; `Alt+K` on a suggestion asks about it.
 
 ## Installation
 
