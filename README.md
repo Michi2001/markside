@@ -59,17 +59,9 @@ code --install-extension markside-0.2.0.vsix
 - Optional, for the Claude features: the [Claude Code](https://marketplace.visualstudio.com/items?itemName=anthropic.claude-code) extension and the `claude` CLI. To let Claude explain slides, copy [`skills/explain-slides`](skills/explain-slides/SKILL.md) to `~/.claude/skills/`. Claude writes explanations and annotations in English; set `mdLive.claudeLanguage` (e.g. `German`) for another language.
 - Optional, for drawing on the Sidecar display: Google Chrome.
 
-### Recommended settings
+### Helper files
 
-Hide the helper files Markside creates next to your notes and PDFs:
-
-```json
-"files.exclude": {
-  "**/*.assets": { "when": "$(basename).md" },
-  "**/*.pdf.md": { "when": "$(basename)" },
-  "**/*.pdf.claude.md": true
-}
-```
+Markside hides the helper files it creates next to your notes and PDFs in the Explorer (default rules for `files.exclude`, merged with your own): a note's `note.assets/` folder while `note.md` exists, a PDF's notes `paper.pdf.md` while `paper.pdf` exists, and Claude's explanations `*.pdf.claude.md`. To show them again, set the pattern to `false` in your settings, e.g. `"files.exclude": { "**/*.assets": false }`.
 
 ## Usage
 

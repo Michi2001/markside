@@ -35,6 +35,13 @@
   ],
   "main": "./dist/extension.js",
   "contributes": {
+    "configurationDefaults": {
+      "files.exclude": {
+        "**/*.assets": { "when": "$(basename).md" },
+        "**/*.pdf.md": { "when": "$(basename)" },
+        "**/*.pdf.claude.md": true
+      }
+    },
     "customEditors": [
       {
         "viewType": "mdLive.editor",
