@@ -612,6 +612,20 @@ function selectFormula(view: EditorView, forward: boolean): boolean {
   return true;
 }
 
+// Returns a function that puts the scroll offsets of `el`'s ancestors back.
+function keepScroll(el: HTMLElement): () => void {
+  const saved: [Element, number, number][] = [];
+  for (let node: Element | null = el.parentElement; node; node = node.parentElement) {
+    saved.push([node, node.scrollTop, node.scrollLeft]);
+  }
+  return () => {
+    for (const [node, top, left] of saved) {
+      node.scrollTop = top;
+      node.scrollLeft = left;
+    }
+  };
+}
+
 // Moves the focus into Crepe's input of the selected formula, the caret at its start or end (or
 // empties it with `clear`). Returns false if no formula is selected.
 function focusFormulaInput(view: EditorView, atStart: boolean, clear = false): boolean {
@@ -632,7 +646,10 @@ function focusFormulaInput(view: EditorView, atStart: boolean, clear = false): b
       }
       return;
     }
-    input.focus();
+    // The tooltip may not be positioned yet (floating-ui is async), so focusing or editing it would
+    // scroll to its old spot: keep the scroll offsets, also after the input view's own scrollIntoView.
+    const restore = keepScroll(view.dom);
+    input.focus({ preventScroll: true });
     const range = document.createRange();
     range.selectNodeContents(input);
     range.collapse(atStart);
@@ -644,6 +661,8 @@ function focusFormulaInput(view: EditorView, atStart: boolean, clear = false): b
       window.getSelection()?.addRange(range);
       document.execCommand('delete');
     }
+    restore();
+    requestAnimationFrame(restore);
   };
   queueMicrotask(() => focus(true));
   return true;
